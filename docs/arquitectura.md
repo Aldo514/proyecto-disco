@@ -15,23 +15,34 @@ flowchart LR
 - **Base de datos**: PostgreSQL local durante el desarrollo.
 - **Servicios externos**: búsqueda de metadatos y portadas de discos.
 
-## Modelo de datos inicial (borrador)
+## Modelo de datos
+
+Los nombres del código y de la base de datos van en inglés (ver `CLAUDE.md`).
 
 ```mermaid
 erDiagram
-    DISCO {
-        int Id
-        string Titulo
-        string Artista
-        int Anio
-        string Formato "Vinilo, CD, Cassette..."
-        string Genero
-        string Estado "Nuevo, Usado..."
-        decimal Precio
-        date FechaCompra
-        string PortadaUrl
-        string Notas
+    Discs {
+        int Id PK
+        varchar Title "obligatorio"
+        varchar Artist "obligatorio, indexado"
+        int Year
+        varchar Format "Vinyl, CD, Cassette, Digital, Other"
+        varchar Genre
+        varchar Condition "New, Used"
+        numeric Price "10,2"
+        date PurchaseDate
+        varchar CoverUrl
+        text Notes
+        timestamptz CreatedAt
     }
 ```
+
+## Backend
+
+- **Minimal APIs** organizadas por funcionalidad: cada recurso tiene su carpeta (`Discs/`) con sus endpoints y DTOs.
+- **DTOs separados de la entidad**: la API nunca expone directamente las clases de EF Core.
+- **Validación** con DataAnnotations y la validación integrada de .NET 10 (`AddValidation`). Los errores siguen el formato *Problem Details* (RFC 9457).
+- **Secretos**: la cadena de conexión se guarda en los *user-secrets* durante el desarrollo, nunca en `appsettings.json`.
+- **Documentación de la API**: OpenAPI (`/openapi/v1.json`) y la interfaz Scalar (`/scalar`), solo en desarrollo.
 
 Este documento se irá ampliando a medida que avance el proyecto.
