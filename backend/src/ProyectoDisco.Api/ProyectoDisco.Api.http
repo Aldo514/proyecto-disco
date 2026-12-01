@@ -1,0 +1,36 @@
+### Peticiones de prueba para la API.
+### En VS Code, instala la extensión "REST Client" y pulsa "Send Request" encima de cada petición.
+
+@baseUrl = http://localhost:5148
+
+### Listar todos los discos
+GET {{baseUrl}}/api/discs
+
+### Obtener un disco por id
+GET {{baseUrl}}/api/discs/1
+
+### Crear un disco
+POST {{baseUrl}}/api/discs
+Content-Type: application/json
+
+{
+  "title": "Kind of Blue",
+  "artist": "Miles Davis",
+  "year": 1959,
+  "format": "Vinyl",
+  "genre": "Jazz",
+  "condition": "Used",
+  "price": 25.50,
+  "purchaseDate": "2026-11-15",
+  "notes": "Reedición de 180 g"
+}
+
+### Crear un disco inválido (debe devolver 400 con los errores de validación)
+POST {{baseUrl}}/api/discs
+Content-Type: application/json
+
+{
+  "title": "",
+  "artist": "Nadie",
+  "year": 1500
+}
