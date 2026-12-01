@@ -2,7 +2,7 @@
 
 Aplicación web para gestionar mi colección de discos (vinilos, CDs, cassettes…): los que ya tengo y los que voy comprando. Funciona en navegadores de escritorio y móvil, y se puede instalar como app (PWA).
 
-> 🚧 En desarrollo. Proyecto personal de aprendizaje para modernizar mi stack.
+> 🚧 En desarrollo.
 
 ## Stack
 
