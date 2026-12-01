@@ -1,0 +1,32 @@
+# --- Sistema / editores ---
+.DS_Store
+Thumbs.db
+.vs/
+*.swp
+
+# Ajustes personales de VS Code (se comparten solo los recomendados)
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# --- Secretos y configuración local ---
+.env
+.env.*
+!.env.example
+appsettings.Development.local.json
+*.pfx
+.claude/settings.local.json
+
+# --- Node / Frontend ---
+node_modules/
+dist/
+coverage/
+*.log
+.vite/
+
+# --- .NET / Backend ---
+bin/
+obj/
+*.user
+*.suo
+TestResults/
