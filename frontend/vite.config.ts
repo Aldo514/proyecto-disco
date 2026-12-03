@@ -55,12 +55,23 @@ export default defineConfig(({ mode }) => {
             },
             {
               // Portadas externas: caché primero (no cambian). Estado 0 = respuestas "opaque" (sin CORS).
+              // i.discogs.com: portadas de Discogs (autocompletar e importación).
+              // coverartarchive.org / *.archive.org: portadas de MusicBrainz (discos añadidos antes).
               urlPattern: ({ url }) =>
-                url.hostname === 'coverartarchive.org' || url.hostname.endsWith('.archive.org'),
+                url.hostname === 'i.discogs.com' ||
+                url.hostname === 'coverartarchive.org' ||
+                url.hostname.endsWith('.archive.org'),
               handler: 'CacheFirst',
               options: {
                 cacheName: 'covers',
-                expiration: { maxEntries: 300, maxAgeSeconds: 60 * 60 * 24 * 30 },
+                // 500 portadas: la colección importada ya tiene ~175 y hay margen para crecer.
+                expiration: {
+                  maxEntries: 500,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                  // Los navegadores cuentan cada respuesta "opaque" como varios MB de cuota.
+                  // Si el almacenamiento se llena, se vacía esta caché en vez de fallar.
+                  purgeOnQuotaError: true,
+                },
                 cacheableResponse: { statuses: [0, 200] },
               },
             },
