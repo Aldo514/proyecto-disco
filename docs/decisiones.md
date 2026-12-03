@@ -8,15 +8,16 @@ Las decisiones importantes que tienen alternativas que merece la pena explicar l
 
 ## Contexto actual
 
-*Última actualización: 2026-12-03*
+*Última actualización: 2026-12-03 (fases 1 y 2)*
 
 - **Qué es:** app web (PWA) para gestionar mi colección de discos, usable en escritorio y móvil.
 - **Para qué:** proyecto personal para modernizar mi perfil (vengo de JavaScript, .NET y SQL Server).
 - **Cómo trabajamos:** Claude escribe el código y yo lo reviso. Las tareas grandes se reparten con la habilidad `orquestar`: Claude planea y revisa, el agente Explore (Haiku) investiga y el agente Coder (Sonnet) programa.
 - **Estado:**
   - ✅ Entorno: Git, GitHub, .NET 10, Node y PostgreSQL 17.
-  - ✅ Backend: CRUD completo de discos (`/api/discs`).
-  - ⏳ Siguiente: frontend en React.
+  - ✅ Backend: CRUD de discos con búsqueda, filtros y paginación; autocompletar e importación desde Discogs.
+  - ✅ Frontend: React con lista, detalle, formulario y autocompletar. Es una PWA instalable.
+  - ⏳ Siguiente: fase 3 (usuarios, lista de deseos, estadísticas).
 - **Repositorio:** https://github.com/Aldo514/proyecto-disco
 
 ---
@@ -25,6 +26,22 @@ Las decisiones importantes que tienen alternativas que merece la pena explicar l
 
 | Fecha | Decisión | Motivo | Más info |
 |---|---|---|---|
+| 2026-12-03 | Los discos importados de Discogs entran con estado "Usado" y la fecha en que se añadieron a Discogs | Discogs no da el estado del disco; se puede corregir a mano | — |
+| 2026-12-03 | Importación **sincronizable** sin duplicados: se guarda el `DiscogsInstanceId` (índice único) y se omiten los discos que coinciden por título + artista con uno creado a mano | Se puede repetir la importación para traer solo los discos nuevos | `backend/README.md` |
+| 2026-12-03 | Antes de importar se muestra una vista previa con los recuentos y hay que confirmar | Importar es una acción masiva sobre la base de datos | — |
+| 2026-12-03 | Autocompletar **solo con Discogs** (MusicBrainz se mantiene en el código, desactivado) | Decisión del autor: Discogs trae género, sello y mejores portadas | `Metadata/IMetadataProvider.cs` |
+| 2026-12-03 | Token y usuario de Discogs en *user-secrets*; el token solo viaja en la cabecera `Authorization` y nunca se registra en los logs | Es una credencial de la cuenta del autor | `backend/README.md` |
+| 2026-12-03 | Llamadas a MusicBrainz con límite de 1 petición/s, reintentos con espera y caché de 1 hora | MusicBrainz responde 503 de forma intermitente si se le llama demasiado | `backend/README.md` |
+| 2026-12-03 | Metadatos de **MusicBrainz + Cover Art Archive** detrás de la interfaz `IMetadataProvider`; Discogs queda para más adelante | La búsqueda de Discogs exige un token personal; MusicBrainz es gratis y no necesita clave | — |
+| 2026-12-03 | PWA con `vite-plugin-pwa`: el usuario decide cuándo actualizar (`prompt`), la lista se guarda en caché con *NetworkFirst* y las portadas con *CacheFirst* | Consultar la colección sin conexión sin servir datos antiguos cuando hay red | `frontend/README.md` |
+| 2026-12-03 | Los filtros, la búsqueda, el orden y la página viven en la URL | Se pueden compartir y guardar, y el botón Atrás funciona | — |
+| 2026-12-03 | Listado paginado con `PagedResponse<T>` (`items`, `page`, `pageSize`, `totalCount`, `totalPages`) | No traer toda la colección de golpe cuando crezca | — |
+| 2026-12-03 | Números estrictos en JSON y *query params* en camelCase | Tipos de OpenAPI limpios (`number`, no `number \| string`) y nombres coherentes con el resto del JSON | — |
+| 2026-12-03 | Tipos del frontend **generados desde OpenAPI** (`openapi-typescript` + `openapi-fetch`) | Si cambia la API, TypeScript avisa en el frontend | `frontend/README.md` |
+| 2026-12-03 | TypeScript **6** (no 7) | TypeScript 7 (compilador nativo) aún no expone la API que necesita `openapi-typescript` | `frontend/README.md` |
+| 2026-12-03 | Sin CORS: en desarrollo el frontend llama a la API mediante el proxy de Vite (`/api`) | Menos configuración; en producción se servirán desde el mismo dominio | — |
+| 2026-12-03 | Frontend: React 19 + Vite 8, Tailwind v4, shadcn/ui (sobre base-ui), React Router 7, TanStack Query, React Hook Form + Zod | Stack moderno y muy demandado; TanStack Query gestiona caché y estados de carga | — |
+| 2026-12-03 | Diseño "estantería de discos": portadas protagonistas, acento ámbar y modo claro/oscuro/sistema | Propuesta por defecto aceptada al no indicar otra preferencia | — |
 | 2026-12-03 | Este documento centraliza el contexto y todas las decisiones; los ADR quedan para las decisiones grandes | Un único sitio para consultar el estado y el porqué de las cosas sin tener que leer muchos ADR | — |
 | 2026-12-03 | Las tareas grandes se hacen con la habilidad `orquestar` y los agentes Explore (Haiku) y Coder (Sonnet) | Separar la planificación y la revisión de la escritura de código; Haiku sale más barato para explorar | `.claude/skills/orquestar/` |
 | 2026-12-03 | **Claude escribe el código** y el autor lo revisa | Probar las capacidades de Claude; se aprende revisando y con las explicaciones | `CLAUDE.md` |

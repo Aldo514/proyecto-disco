@@ -16,6 +16,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             disc.Property(d => d.Title).HasMaxLength(200);
             disc.Property(d => d.Artist).HasMaxLength(200);
             disc.Property(d => d.Genre).HasMaxLength(100);
+            disc.Property(d => d.Label).HasMaxLength(200);
             disc.Property(d => d.Price).HasPrecision(10, 2);
             disc.Property(d => d.CoverUrl).HasMaxLength(500);
 
@@ -24,6 +25,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             disc.Property(d => d.Condition).HasConversion<string>().HasMaxLength(20);
 
             disc.HasIndex(d => d.Artist);
+
+            // Índice ÚNICO filtrado: no puede haber dos discos con el mismo ejemplar de Discogs,
+            // pero los discos sin vínculo (NULL) no entran en el índice y pueden ser muchos.
+            disc.HasIndex(d => d.DiscogsInstanceId)
+                .IsUnique()
+                .HasFilter("\"DiscogsInstanceId\" IS NOT NULL");
         });
     }
 }

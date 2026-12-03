@@ -1,0 +1,98 @@
+﻿import path from 'node:path'
+import tailwindcss from '@tailwindcss/vite'
+import react from '@vitejs/plugin-react'
+import { defineConfig, loadEnv } from 'vite'
+import { VitePWA } from 'vite-plugin-pwa'
+
+// https://vite.dev/config/
+export default defineConfig(({ mode }) => {
+  // loadEnv lee los .env; el prefijo '' permite leer variables sin prefijo VITE_.
+  const env = loadEnv(mode, process.cwd(), '')
+  const apiTarget =
+    process.env.VITE_API_PROXY_TARGET ?? env.VITE_API_PROXY_TARGET ?? 'http://localhost:5148'
+
+  return {
+    plugins: [
+      react(),
+      tailwindcss(),
+      VitePWA({
+        // "prompt": el service worker nuevo espera a que el usuario acepte (ver PwaUpdatePrompt).
+        registerType: 'prompt',
+        includeAssets: ['favicon.svg', 'favicon.ico', 'apple-touch-icon-180x180.png'],
+        manifest: {
+          name: 'Proyecto Disco',
+          short_name: 'Discos',
+          description: 'Gestiona tu colección de discos.',
+          lang: 'es',
+          start_url: '/',
+          display: 'standalone',
+          theme_color: '#fcfbf9',
+          background_color: '#fcfbf9',
+          icons: [
+            { src: 'pwa-64x64.png', sizes: '64x64', type: 'image/png' },
+            { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },
+            { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png' },
+            { src: 'maskable-icon-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          ],
+        },
+        workbox: {
+          // Precache de los assets de la app (JS, CSS, HTML, iconos, fuentes).
+          globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+          // Las rutas de la SPA devuelven index.html, salvo /api (que debe ir a la red).
+          navigateFallback: '/index.html',
+          navigateFallbackDenylist: [/^\/api/],
+          runtimeCaching: [
+            {
+              // Colección: red primero (datos frescos); si tarda más de 3 s o no hay red, usa la caché.
+              urlPattern: ({ url }) => url.pathname.startsWith('/api/discs'),
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'api-discs',
+                networkTimeoutSeconds: 3,
+                expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 * 7 },
+                cacheableResponse: { statuses: [200] },
+              },
+            },
+            {
+              // Portadas externas: caché primero (no cambian). Estado 0 = respuestas "opaque" (sin CORS).
+              urlPattern: ({ url }) =>
+                url.hostname === 'coverartarchive.org' || url.hostname.endsWith('.archive.org'),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'covers',
+                expiration: { maxEntries: 300, maxAgeSeconds: 60 * 60 * 24 * 30 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            // /api/metadata no se cachea a propósito: no hay regla para él.
+          ],
+        },
+        // Solo en build/preview: en desarrollo el service worker estorba.
+        devOptions: { enabled: false },
+      }),
+    ],
+    resolve: {
+      // Alias '@/' -> 'src/' (debe coincidir con tsconfig "paths").
+      alias: { '@': path.resolve(import.meta.dirname, 'src') },
+    },
+    build: {
+      rolldownOptions: {
+        output: {
+          // Separa las librerÃ­as grandes en chunks propios: se cachean aparte y el chunk
+          // principal queda por debajo de 500 kB.
+          codeSplitting: {
+            groups: [
+              { name: 'react-vendor', test: /node_modules[\/](react|react-dom|scheduler)[\/]/, priority: 20 },
+              { name: 'router-vendor', test: /node_modules[\/](react-router|@remix-run)[\/]/, priority: 10 },
+            ],
+          },
+        },
+      },
+    },
+    server: {
+      port: 5173,
+      // Las peticiones a /api se reenvÃ­an al backend: evita CORS en desarrollo.
+      proxy: { '/api': { target: apiTarget, changeOrigin: true } },
+    },
+  }
+})
