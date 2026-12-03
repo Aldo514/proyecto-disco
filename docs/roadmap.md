@@ -14,7 +14,7 @@ Las tareas concretas de cada fase se gestionan como *issues* en GitHub y en el t
 - [x] Modelo `Disc` (título, artista, año, formato, género, estado, precio, fecha de compra, notas)
 - [x] Migración inicial de EF Core
 - [x] API REST: listar, obtener por id y crear discos
-- [ ] API REST: modificar y borrar discos (ejercicio)
+- [x] API REST: modificar y borrar discos
 - [ ] Lista de discos y formulario de alta/edición en React
 - [ ] Diseño responsive (móvil y escritorio)
 
