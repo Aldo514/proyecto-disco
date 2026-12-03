@@ -17,10 +17,8 @@ public static class DiscEndpoints
         group.MapGet("/", GetAll);
         group.MapGet("/{id:int}", GetById).WithName("GetDiscById");
         group.MapPost("/", Create);
-
-        // 🧑‍💻 EJERCICIO: registra aquí las rutas PUT y DELETE cuando implementes los métodos de abajo.
-        // group.MapPut("/{id:int}", Update);
-        // group.MapDelete("/{id:int}", Delete);
+        group.MapPut("/{id:int}", Update);
+        group.MapDelete("/{id:int}", Delete);
 
         return app;
     }
@@ -75,15 +73,43 @@ public static class DiscEndpoints
         return TypedResults.CreatedAtRoute(DiscResponse.FromEntity(disc), "GetDiscById", new { id = disc.Id });
     }
 
-    // 🧑‍💻 EJERCICIO 1: PUT /api/discs/{id}
-    // - Firma sugerida: Task<Results<NoContent, NotFound>> Update(int id, DiscRequest request, AppDbContext db)
-    // - Busca el disco con FindAsync(id). Si no existe → TypedResults.NotFound().
-    // - Copia los campos de "request" a la entidad (¡sin AsNoTracking, para que EF detecte los cambios!).
-    // - SaveChangesAsync() y devuelve TypedResults.NoContent().
+    // PUT /api/discs/5
+    // FindAsync carga la entidad CON seguimiento (tracking): EF guarda una copia de sus valores
+    // originales y, en SaveChangesAsync, genera un UPDATE solo con las columnas que han cambiado.
+    private static async Task<Results<NoContent, NotFound>> Update(int id, DiscRequest request, AppDbContext db)
+    {
+        var disc = await db.Discs.FindAsync(id);
+        if (disc is null)
+        {
+            return TypedResults.NotFound();
+        }
 
-    // 🧑‍💻 EJERCICIO 2: DELETE /api/discs/{id}
-    // - Firma sugerida: Task<Results<NoContent, NotFound>> Delete(int id, AppDbContext db)
-    // - Pista: EF Core 7+ permite borrar sin cargar la entidad:
-    //   var deleted = await db.Discs.Where(d => d.Id == id).ExecuteDeleteAsync();
-    //   "deleted" es el número de filas borradas: si es 0, el disco no existía.
+        disc.Title = request.Title;
+        disc.Artist = request.Artist;
+        disc.Year = request.Year;
+        disc.Format = request.Format;
+        disc.Genre = request.Genre;
+        disc.Condition = request.Condition;
+        disc.Price = request.Price;
+        disc.PurchaseDate = request.PurchaseDate;
+        disc.CoverUrl = request.CoverUrl;
+        disc.Notes = request.Notes;
+
+        await db.SaveChangesAsync();
+
+        // 204 No Content: la operación fue bien y no hace falta devolver cuerpo.
+        return TypedResults.NoContent();
+    }
+
+    // DELETE /api/discs/5
+    // ExecuteDeleteAsync (EF Core 7+) lanza un DELETE directo en la base de datos sin cargar
+    // la entidad en memoria. Devuelve el número de filas borradas: 0 significa que no existía.
+    private static async Task<Results<NoContent, NotFound>> Delete(int id, AppDbContext db)
+    {
+        var deleted = await db.Discs.Where(d => d.Id == id).ExecuteDeleteAsync();
+
+        return deleted == 0
+            ? TypedResults.NotFound()
+            : TypedResults.NoContent();
+    }
 }

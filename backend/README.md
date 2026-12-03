@@ -57,8 +57,8 @@ Después abre **http://localhost:5148/scalar** para ver y probar los endpoints.
 | GET | `/api/discs` | ✅ |
 | GET | `/api/discs/{id}` | ✅ |
 | POST | `/api/discs` | ✅ |
-| PUT | `/api/discs/{id}` | 🧑‍💻 Ejercicio |
-| DELETE | `/api/discs/{id}` | 🧑‍💻 Ejercicio |
+| PUT | `/api/discs/{id}` | ✅ |
+| DELETE | `/api/discs/{id}` | ✅ |
 
 ## Comandos útiles de EF Core
 

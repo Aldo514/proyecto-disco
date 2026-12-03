@@ -32,6 +32,7 @@ proyecto_disco/
 
 ## Documentación
 
+- [Contexto y registro de decisiones](docs/decisiones.md)
 - [Roadmap](docs/roadmap.md)
 - [Arquitectura](docs/arquitectura.md)
 - [Decisiones de arquitectura (ADR)](docs/adr/)
