@@ -3,6 +3,41 @@
 
 @baseUrl = http://localhost:5148
 
+### --- Autenticación ---
+### Todas las rutas de discos requieren sesión. REST Client guarda la cookie de login automáticamente.
+
+### Registrarse (contraseña: 8+ caracteres, mayúscula, minúscula y dígito)
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+
+{
+  "email": "tu-email@example.com",
+  "password": "Prueba123"
+}
+
+### Iniciar sesión (useCookies=true crea la cookie de sesión)
+POST {{baseUrl}}/api/auth/login?useCookies=true
+Content-Type: application/json
+
+{
+  "email": "tu-email@example.com",
+  "password": "Prueba123"
+}
+
+### Quién soy (401 si no hay sesión)
+GET {{baseUrl}}/api/auth/me
+
+### Olvidé mi contraseña (el enlace aparece en el log de la API)
+POST {{baseUrl}}/api/auth/forgotPassword
+Content-Type: application/json
+
+{
+  "email": "tu-email@example.com"
+}
+
+### Cerrar sesión (204)
+POST {{baseUrl}}/api/auth/logout
+
 ### Listar todos los discos
 GET {{baseUrl}}/api/discs
 
@@ -27,10 +62,20 @@ GET {{baseUrl}}/api/metadata/search?query=kind of blue
 ### Búsqueda de metadatos demasiado corta (400)
 GET {{baseUrl}}/api/metadata/search?query=a
 
-### Discogs: vista previa de la importación (no guarda nada)
+### Discogs: ¿tengo la cuenta vinculada?
+GET {{baseUrl}}/api/discogs/connection
+
+### Discogs: iniciar la vinculación OAuth (devuelve authorizeUrl; ábrela en el navegador y autoriza.
+### Discogs te devolverá a {App:FrontendUrl}/api/discogs/callback, que completa el flujo)
+POST {{baseUrl}}/api/discogs/connect
+
+### Discogs: desvincular la cuenta (204; los discos importados se conservan)
+DELETE {{baseUrl}}/api/discogs/connection
+
+### Discogs: vista previa de la importación (409 discogs_not_connected si no hay cuenta vinculada)
 GET {{baseUrl}}/api/discogs/import/preview
 
-### Discogs: importar la colección (idempotente; requiere Discogs:Token y Discogs:Username en user-secrets)
+### Discogs: importar la colección (idempotente; usa la cuenta vinculada del usuario)
 POST {{baseUrl}}/api/discogs/import
 
 ### Obtener un disco por id

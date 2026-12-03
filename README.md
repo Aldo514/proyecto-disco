@@ -69,7 +69,8 @@ Si algo ya está en marcha, no lo arranca dos veces. Usa `.\dev.ps1 -NoBrowser` 
 |---|---|
 | La web carga, pero no aparecen discos | La API no está en marcha: mira la ventana "Proyecto Disco - API" |
 | Error de conexión con la base de datos | Comprueba que el servicio `postgresql-x64-17` está arrancado |
-| "Discogs no está configurado" | Falta `Discogs:Token` o `Discogs:Username` en los user-secrets (ver backend/README.md) |
+| "Discogs no está configurado" | Falta `Discogs:ConsumerKey` o `Discogs:ConsumerSecret` en los user-secrets (ver backend/README.md) |
+| No aparecen mis discos al entrar | Tus discos antiguos solo pasan a tu cuenta si el user-secret `Owner:Email` coincide con el email con el que te registras (ver backend/README.md) |
 | El puerto 5148 o 5173 está ocupado | Ya tienes otra instancia abierta: ciérrala o úsala |
 
 ## Requisitos para desarrollo

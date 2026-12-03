@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Search } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Controller, useForm, useWatch } from "react-hook-form"
 import { useNavigate } from "react-router"
 import { toast } from "sonner"
@@ -88,9 +88,21 @@ interface DiscFormProps {
   disc?: Disc
   /** Envía los datos al backend (la página decide toast y navegación). Lanza ApiError si falla. */
   onSubmit: (body: DiscRequest) => Promise<void>
+  /**
+   * Si se pasa, el botón "Cancelar" lo llama en vez de volver atrás en el historial
+   * (lo usa el modal de alta para cerrarse).
+   */
+  onCancel?: () => void
+  /**
+   * Si se pasa, el formulario no pinta sus botones: quien lo use los coloca donde quiera
+   * (p. ej. en el pie fijo de un modal) con `<Button type="submit" form={formId}>`.
+   */
+  formId?: string
+  /** Avisa cada vez que cambia el estado "dirty" (hay cambios sin guardar). */
+  onDirtyChange?: (dirty: boolean) => void
 }
 
-export function DiscForm({ disc, onSubmit }: DiscFormProps) {
+export function DiscForm({ disc, onSubmit, onCancel, formId, onDirtyChange }: DiscFormProps) {
   const navigate = useNavigate()
   const { data: genres = [] } = useGenres()
   // En crear el buscador siempre está visible; en editar se muestra con un botón.
@@ -102,11 +114,16 @@ export function DiscForm({ disc, onSubmit }: DiscFormProps) {
     handleSubmit,
     setValue,
     setError,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, isDirty },
   } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: toFormValues(disc),
   })
+
+  // Avisamos al padre del estado "dirty" (el modal lo usa para pedir confirmación al cerrar).
+  useEffect(() => {
+    onDirtyChange?.(isDirty)
+  }, [isDirty, onDirtyChange])
 
   const [title, artist, coverUrl] = useWatch({ control, name: ["title", "artist", "coverUrl"] })
 
@@ -166,7 +183,7 @@ export function DiscForm({ disc, onSubmit }: DiscFormProps) {
         />
       )}
 
-      <form onSubmit={handleSubmit(submit)} noValidate className="grid gap-6 md:grid-cols-[220px_1fr]">
+      <form id={formId} onSubmit={handleSubmit(submit)} noValidate className="grid gap-6 md:grid-cols-[220px_1fr]">
         {/* Vista previa de la portada */}
         <div className="max-w-[220px]">
           <DiscCover coverUrl={coverUrl.trim()} title={title || "Nuevo disco"} artist={artist} />
@@ -258,14 +275,20 @@ export function DiscForm({ disc, onSubmit }: DiscFormProps) {
             {err("notes")}
           </div>
 
-          <div className="flex gap-2 sm:col-span-2">
-            <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? "Guardando…" : "Guardar"}
-            </Button>
-            <Button type="button" variant="outline" onClick={() => navigate(-1)}>
-              Cancelar
-            </Button>
-          </div>
+          {!formId && (
+            <div className="flex gap-2 sm:col-span-2">
+              <Button type="submit" disabled={isSubmitting}>
+                {isSubmitting ? "Guardando…" : "Guardar"}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => (onCancel ? onCancel() : navigate(-1))}
+              >
+                Cancelar
+              </Button>
+            </div>
+          )}
         </div>
       </form>
     </div>

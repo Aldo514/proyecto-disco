@@ -26,9 +26,9 @@ Las tareas concretas de cada fase se gestionan como *issues* en GitHub y en el t
 - [x] PWA instalable en el móvil y colección consultable sin conexión
 
 ## Fase 3: Usuarios y extras
-- [ ] Registro e inicio de sesión; cada usuario ve solo su colección
-- [ ] Búsqueda en Discogs con las credenciales de la app (sin que el usuario necesite cuenta en Discogs)
-- [ ] Vincular la cuenta de Discogs de cada usuario (opcional, con OAuth) para importar su colección
+- [x] Registro e inicio de sesión; cada usuario ve solo su colección
+- [x] Búsqueda en Discogs con las credenciales de la app (sin que el usuario necesite cuenta en Discogs)
+- [x] Vincular la cuenta de Discogs de cada usuario (opcional, con OAuth) para importar su colección
 - [ ] Lista de deseos
 - [ ] Estadísticas (gasto, discos por género, formato y año)
 

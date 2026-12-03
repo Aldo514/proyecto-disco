@@ -1,15 +1,15 @@
-import { Disc3, Download, Plus, Search, SlidersHorizontal, X } from "lucide-react"
+import { Disc3, Plus, Search, SlidersHorizontal, X } from "lucide-react"
 import { useEffect, useState } from "react"
-import { Link, useSearchParams } from "react-router"
+import { useSearchParams } from "react-router"
 import { DISC_CONDITIONS, DISC_FORMATS } from "@/api/types"
-import { Button, buttonVariants } from "@/components/ui/button"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useDebouncedValue } from "@/lib/use-debounced-value"
 import { cn } from "@/lib/utils"
 import { DEFAULT_FILTERS, SORT_OPTIONS, type DiscFilters, type DiscSort } from "../api/filters"
 import { useDiscs, useGenres } from "../api/queries"
-import { DiscogsImportDialog } from "../components/DiscogsImportDialog"
+import { DiscCreateDialog } from "../components/DiscCreateDialog"
 import { DiscCard } from "../components/DiscCard"
 import { FilterSelect } from "../components/FilterSelect"
 import { conditionLabels, formatLabels } from "../labels"
@@ -50,7 +50,16 @@ export function DiscListPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const filters = parseFilters(searchParams)
   const [showFilters, setShowFilters] = useState(false)
-  const [importOpen, setImportOpen] = useState(false)
+  // El modal de alta vive en la URL (?new=1): Atrás lo cierra y el botón global de la cabecera
+  // puede abrirlo desde cualquier página.
+  const createOpen = searchParams.get("new") === "1"
+  function setCreateOpen(open: boolean) {
+    const next = new URLSearchParams(searchParams)
+    if (open) next.set("new", "1")
+    else next.delete("new")
+    // Al cerrar se reemplaza la entrada del historial en vez de apilar otra.
+    setSearchParams(next, { replace: !open })
+  }
 
   // Texto del buscador: estado local (para escribir sin lag) que se vuelca a la URL con debounce.
   const [searchText, setSearchText] = useState(filters.search)
@@ -114,13 +123,8 @@ export function DiscListPage() {
             {data ? `${totalCount} ${totalCount === 1 ? "disco" : "discos"}` : "\u00A0"}
           </p>
         </div>
-        {/* En móvil solo icono (con aria-label); desde sm, icono y texto. */}
-        <Button variant="outline" aria-label="Importar desde Discogs" onClick={() => setImportOpen(true)}>
-          <Download />
-          <span className="hidden sm:inline">Importar desde Discogs</span>
-        </Button>
       </div>
-      <DiscogsImportDialog open={importOpen} onOpenChange={setImportOpen} />
+      <DiscCreateDialog open={createOpen} onOpenChange={setCreateOpen} />
 
       {/* Barra de herramientas */}
       <div className="space-y-3">
@@ -234,13 +238,9 @@ export function DiscListPage() {
           </EmptyState>
         ) : (
           <EmptyState title="Tu colección está vacía" text="Empieza guardando el primer disco.">
-            <Link to="/discs/new" className={buttonVariants()}>
+            <Button onClick={() => setCreateOpen(true)}>
               <Plus />
               Añadir tu primer disco
-            </Link>
-            <Button variant="outline" className="mt-2" onClick={() => setImportOpen(true)}>
-              <Download />
-              Importar desde Discogs
             </Button>
           </EmptyState>
         )

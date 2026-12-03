@@ -9,8 +9,16 @@ public static class DiscogsErrors
 {
     // Filtro de excepciones: ¿sabemos traducir esta excepción? (sin efectos secundarios como el log).
     public static bool IsHandled(Exception ex, CancellationToken ct) =>
-        ex is DiscogsNotConfiguredException
+        ex is DiscogsNotConfiguredException or DiscogsNotConnectedException or DiscogsReconnectRequiredException
         || (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested);
+
+    // 409 con un "code" estable en extensions para que el frontend decida qué mostrar sin parsear textos.
+    private static ProblemHttpResult Conflict(string title, string detail, string code) =>
+        TypedResults.Problem(
+            title: title,
+            detail: detail,
+            statusCode: StatusCodes.Status409Conflict,
+            extensions: new Dictionary<string, object?> { ["code"] = code });
 
     public static ProblemHttpResult? ToProblem(Exception ex, bool isCollection, ILogger logger, CancellationToken ct)
     {
@@ -22,18 +30,26 @@ public static class DiscogsErrors
                     detail: ex.Message,
                     statusCode: StatusCodes.Status503ServiceUnavailable);
 
-            // Solo logueamos el código de estado, nunca cabeceras ni el token.
+            case DiscogsNotConnectedException:
+                return Conflict("Cuenta de Discogs no conectada", ex.Message, "discogs_not_connected");
+
+            case DiscogsReconnectRequiredException:
+                return Conflict("Reconecta tu cuenta de Discogs", ex.Message, "discogs_reconnect");
+
+            // Solo logueamos el código de estado, nunca cabeceras ni tokens.
             case HttpRequestException { StatusCode: HttpStatusCode.NotFound } when isCollection:
                 return TypedResults.Problem(
                     title: "Usuario de Discogs no encontrado",
-                    detail: "No existe el usuario de Discogs configurado en Discogs:Username.",
+                    detail: "No se encontró tu usuario de Discogs. Prueba a desconectar y volver a conectar tu cuenta.",
                     statusCode: StatusCodes.Status404NotFound);
 
             case HttpRequestException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden } hex:
                 logger.LogError("Discogs rechazó la petición ({Status})", (int?)hex.StatusCode);
                 return TypedResults.Problem(
                     title: "Discogs rechazó la petición",
-                    detail: "Discogs rechazó el token (401/403). Comprueba que Discogs:Token es válido y que la colección es accesible con ese token.",
+                    detail: isCollection
+                        ? "Discogs rechazó la petición (403). Comprueba que tu colección es accesible."
+                        : "Discogs rechazó las credenciales de la aplicación (401/403). Comprueba Discogs:ConsumerKey y Discogs:ConsumerSecret.",
                     statusCode: StatusCodes.Status502BadGateway);
 
             // TaskCanceledException sin cancelación del cliente = timeout; OperationCanceled del cliente se relanza.
