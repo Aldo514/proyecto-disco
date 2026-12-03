@@ -54,6 +54,17 @@ export default defineConfig(({ mode }) => {
               },
             },
             {
+              // Estadísticas: igual que la colección (red primero y, sin red, la última copia).
+              urlPattern: ({ url }) => url.pathname.startsWith('/api/stats'),
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'api-stats',
+                networkTimeoutSeconds: 3,
+                expiration: { maxEntries: 5, maxAgeSeconds: 60 * 60 * 24 * 7 },
+                cacheableResponse: { statuses: [200] },
+              },
+            },
+            {
               // Portadas externas: caché primero (no cambian). Estado 0 = respuestas "opaque" (sin CORS).
               // i.discogs.com: portadas de Discogs (autocompletar e importación).
               // coverartarchive.org / *.archive.org: portadas de MusicBrainz (discos añadidos antes).
@@ -77,7 +88,7 @@ export default defineConfig(({ mode }) => {
             },
             // Ni /api/metadata, ni /api/discogs, ni /api/auth se cachean a propósito: no hay regla para
             // ellos. Son datos de sesión o de terceros (estado de la vinculación, login) que no deben
-            // servirse obsoletos ni quedar guardados en el dispositivo. Solo /api/discs va a caché.
+            // servirse obsoletos ni quedar guardados en el dispositivo. Solo /api/discs y /api/stats van a caché.
             // (El modo sin conexión de la sesión se resuelve en el cliente, ver useCurrentUser.)
           ],
         },

@@ -288,8 +288,19 @@ namespace ProyectoDisco.Api.Data.Migrations
                         .HasPrecision(10, 2)
                         .HasColumnType("numeric(10,2)");
 
+                    b.Property<string>("Priority")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<DateOnly?>("PurchaseDate")
                         .HasColumnType("date");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Owned");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -304,11 +315,11 @@ namespace ProyectoDisco.Api.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId", "Artist");
-
                     b.HasIndex("UserId", "DiscogsInstanceId")
                         .IsUnique()
                         .HasFilter("\"DiscogsInstanceId\" IS NOT NULL");
+
+                    b.HasIndex("UserId", "Status", "Artist");
 
                     b.ToTable("Discs");
                 });

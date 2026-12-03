@@ -547,6 +547,7 @@ export interface paths {
                     format?: string;
                     condition?: string;
                     genre?: string;
+                    status?: string;
                     sort?: string;
                     page?: number;
                     pageSize?: number;
@@ -626,7 +627,9 @@ export interface paths {
         };
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    status?: string;
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -640,6 +643,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": string[];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
                     };
                 };
             };
@@ -728,6 +740,63 @@ export interface paths {
                 };
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/discs/{id}/acquire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": null | components["schemas"]["AcquireRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DiscResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1044,6 +1113,183 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/discogs/wantlist/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WantlistPreviewResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Bad Gateway */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/discogs/wantlist/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WantlistImportResultResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Bad Gateway */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StatsResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1055,9 +1301,22 @@ export interface components {
             expiresIn: number;
             refreshToken: string;
         };
+        AcquireRequest: {
+            /** Format: double */
+            price?: null | number;
+            /** Format: date */
+            purchaseDate?: null | string;
+            condition?: null | components["schemas"]["DiscCondition"];
+        };
         AnonymousTypeOfint: {
             /** Format: int32 */
             deletedUsers: number;
+        };
+        DecadeCount: {
+            /** Format: int32 */
+            decade: number;
+            /** Format: int32 */
+            count: number;
         };
         /** @enum {unknown} */
         DiscCondition: "New" | "Used";
@@ -1087,6 +1346,8 @@ export interface components {
             purchaseDate: null | string;
             coverUrl: null | string;
             notes: null | string;
+            status?: null | components["schemas"]["DiscStatus"];
+            priority?: null | components["schemas"]["WishPriority"];
         };
         DiscResponse: {
             /** Format: int32 */
@@ -1109,7 +1370,11 @@ export interface components {
             createdAt: string;
             /** Format: int32 */
             discogsReleaseId: null | number;
+            status: components["schemas"]["DiscStatus"];
+            priority: null | components["schemas"]["WishPriority"];
         };
+        /** @enum {unknown} */
+        DiscStatus: "Owned" | "Wanted";
         ForgotPasswordRequest: {
             email: string;
         };
@@ -1135,6 +1400,11 @@ export interface components {
             /** Format: int32 */
             toImport: number;
             sample: components["schemas"]["ImportSampleItem"][];
+            /**
+             * Format: int32
+             * @default 0
+             */
+            fromWishlist: number;
         };
         ImportResultResponse: {
             /** Format: int32 */
@@ -1145,6 +1415,11 @@ export interface components {
             skippedAsDuplicates: number;
             /** Format: int32 */
             totalInDiscogs: number;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            promotedFromWishlist: number;
         };
         ImportSampleItem: {
             title: string;
@@ -1184,6 +1459,11 @@ export interface components {
             coverUrl: null | string;
             genre?: null | string;
         };
+        NameCount: {
+            name: string;
+            /** Format: int32 */
+            count: number;
+        };
         PagedResponseOfDiscResponse: {
             items: components["schemas"]["DiscResponse"][];
             /** Format: int32 */
@@ -1218,6 +1498,29 @@ export interface components {
             resetCode: string;
             newPassword: string;
         };
+        StatsResponse: {
+            summary: components["schemas"]["StatsSummary"];
+            byGenre: components["schemas"]["NameCount"][];
+            byFormat: components["schemas"]["NameCount"][];
+            byDecade: components["schemas"]["DecadeCount"][];
+            /** Format: int32 */
+            unknownYearCount: number;
+            purchasesByYear: components["schemas"]["YearPurchases"][];
+            topArtists: components["schemas"]["NameCount"][];
+        };
+        StatsSummary: {
+            /** Format: int32 */
+            ownedCount: number;
+            /** Format: int32 */
+            wantedCount: number;
+            /** Format: double */
+            totalSpent: number;
+            /** Format: double */
+            averagePrice: number;
+            /** Format: int32 */
+            pricedCount: number;
+            currency: string;
+        };
         TwoFactorRequest: {
             enable?: null | boolean;
             twoFactorCode?: null | string;
@@ -1232,6 +1535,38 @@ export interface components {
             recoveryCodes?: null | string[];
             isTwoFactorEnabled: boolean;
             isMachineRemembered: boolean;
+        };
+        WantlistImportResultResponse: {
+            /** Format: int32 */
+            imported: number;
+            /** Format: int32 */
+            alreadyInCollection: number;
+            /** Format: int32 */
+            skippedAsDuplicates: number;
+            /** Format: int32 */
+            totalInDiscogs: number;
+        };
+        WantlistPreviewResponse: {
+            username: string;
+            /** Format: int32 */
+            totalInDiscogs: number;
+            /** Format: int32 */
+            alreadyInCollection: number;
+            /** Format: int32 */
+            possibleDuplicates: number;
+            /** Format: int32 */
+            toImport: number;
+            sample: components["schemas"]["ImportSampleItem"][];
+        };
+        /** @enum {unknown} */
+        WishPriority: "High" | "Medium" | "Low" | null;
+        YearPurchases: {
+            /** Format: int32 */
+            year: number;
+            /** Format: int32 */
+            count: number;
+            /** Format: double */
+            spent: number;
         };
     };
     responses: never;

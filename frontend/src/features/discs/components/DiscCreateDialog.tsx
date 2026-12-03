@@ -19,23 +19,27 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import type { DiscStatus } from "@/api/types"
 import { useCreateDisc } from "../api/mutations"
 import { DiscForm } from "./DiscForm"
 
 const FORM_ID = "disc-create-form"
 
 interface Props {
+  /** Dónde se preselecciona el disco nuevo (según la lista desde la que se abre). */
+  defaultStatus: DiscStatus
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
 // Modal de alta de disco. Reutiliza DiscForm (con su autocompletar) y deja la colección
-// visible detrás. El estado abierto lo controla el padre (vive en la URL: /?new=1).
-export function DiscCreateDialog({ open, onOpenChange }: Props) {
+// visible detrás. El estado abierto lo controla el padre (vive en la URL: /?new=1 o /wishlist?new=1).
+export function DiscCreateDialog({ defaultStatus, open, onOpenChange }: Props) {
   const createDisc = useCreateDisc()
   const [dirty, setDirty] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const saving = createDisc.isPending
+  const wanted = defaultStatus === "Wanted"
 
   // Si el modal se cierra por otra vía (p. ej. el botón Atrás del navegador), se limpia el estado.
   // Patrón "ajustar estado durante el render" de React, igual que en la lista.
@@ -65,7 +69,7 @@ export function DiscCreateDialog({ open, onOpenChange }: Props) {
             En móvil ocupa casi toda la pantalla; desde sm, un ancho moderado. */}
         <DialogContent className="flex max-h-[calc(100svh-1rem)] max-w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden p-0 sm:max-h-[90svh] sm:max-w-2xl">
           <DialogHeader className="border-b p-4 pr-12">
-            <DialogTitle>Añadir disco</DialogTitle>
+            <DialogTitle>{wanted ? "Añadir deseo" : "Añadir disco"}</DialogTitle>
             <DialogDescription>
               Busca en Discogs para autocompletar los datos o rellénalos a mano.
             </DialogDescription>
@@ -74,10 +78,12 @@ export function DiscCreateDialog({ open, onOpenChange }: Props) {
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
             <DiscForm
               formId={FORM_ID}
+              defaultStatus={defaultStatus}
               onDirtyChange={setDirty}
               onSubmit={async (body) => {
                 await createDisc.mutateAsync(body)
-                toast.success("Disco añadido")
+                // El formulario puede cambiar el destino, así que el aviso depende de lo guardado.
+                toast.success(body.status === "Wanted" ? "Deseo añadido" : "Disco añadido")
                 close()
               }}
             />

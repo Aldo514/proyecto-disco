@@ -25,12 +25,12 @@ Las tareas concretas de cada fase se gestionan como *issues* en GitHub y en el t
 - [x] Importar y sincronizar la colección de Discogs
 - [x] PWA instalable en el móvil y colección consultable sin conexión
 
-## Fase 3: Usuarios y extras
+## Fase 3: Usuarios y extras ✅
 - [x] Registro e inicio de sesión; cada usuario ve solo su colección
 - [x] Búsqueda en Discogs con las credenciales de la app (sin que el usuario necesite cuenta en Discogs)
 - [x] Vincular la cuenta de Discogs de cada usuario (opcional, con OAuth) para importar su colección
-- [ ] Lista de deseos
-- [ ] Estadísticas (gasto, discos por género, formato y año)
+- [x] Lista de deseos (con prioridad, "¡Lo compré!" e importación de la *wantlist* de Discogs)
+- [x] Estadísticas (gasto, discos por género, formato y década, compras por año y artistas más frecuentes)
 
 ## Fase 4: Calidad y despliegue
 - [ ] Tests de backend (xUnit) y frontend (Vitest, Playwright)

@@ -1,7 +1,7 @@
 # Proyecto Disco - frontend
 
 React + TypeScript + Vite, Tailwind CSS v4, shadcn/ui (base-ui), React Router, TanStack Query,
-React Hook Form + Zod y un cliente HTTP tipado (openapi-fetch).
+React Hook Form + Zod, un cliente HTTP tipado (openapi-fetch) y Recharts (a través del componente `chart` de shadcn) para las estadísticas.
 
 ## Instalar y arrancar
 
@@ -37,9 +37,10 @@ src/
   features/
     discs/
       api/         hooks de TanStack Query (queries.ts, mutations.ts, discogs.ts), claves (keys.ts), filtros
-      components/  DiscCover, DiscCard, DiscForm, DiscCreateDialog (alta en modal), FilterSelect, DiscogsImportDialog (importar; solo se usa desde el perfil)
-      pages/       lista (con el modal de alta), detalle y editar (carga perezosa desde el router)
+      components/  DiscCover, DiscCard, PriorityBadge, AcquireDialog ("¡Lo compré!"), DiscForm, DiscCreateDialog (alta en modal), FilterSelect, DiscogsImportDialog (importar colección o wantlist; solo se usa desde el perfil)
+      pages/       lista (DiscListPage, común a la colección y a los deseos; WishlistPage), detalle y editar (carga perezosa desde el router)
       labels.ts    etiquetas en español y formateo de precio/fecha
+    stats/         api (useStats, clave `stats`), components (CountBarChart, PurchasesSection) y pages/StatsPage
     metadata/      MetadataSearch (autocompletar desde Discogs)
     auth/
       api/         hooks de sesión (auth.ts: useCurrentUser, useLogin, useRegister, useLogout…) y claves
@@ -62,6 +63,49 @@ El alias `@/` apunta a `src/`.
 - shadcn no ofrece el componente `form` en el estilo actual; los formularios usarán react-hook-form
   directamente con `Input`, `Label`, etc.
 
+## Rutas y navegación
+
+| Ruta | Página |
+| --- | --- |
+| `/` | Colección (discos `Owned`) |
+| `/wishlist` | Lista de deseos (discos `Wanted`) |
+| `/stats` | Estadísticas |
+| `/discs/:id`, `/discs/:id/edit` | Detalle y edición (sirven para discos y deseos) |
+| `/profile` | Perfil y Discogs |
+
+Con sesión, la cabecera muestra los enlaces **Colección / Deseos / Estadísticas** (`NavLink`, con la
+sección activa resaltada) desde el ancho `sm`. En móvil no caben junto al logo y los botones, así que
+se muestran en una **barra inferior fija** (icono + texto corto: "Stats" en vez de "Estadísticas") y el
+contenido reserva espacio abajo (`pb-24`); el toast sube para no taparla. El botón "Añadir" de la
+cabecera abre el modal de la página actual si es `/` o `/wishlist` (con su estado por defecto) y, si
+no, lleva a `/?new=1`.
+
+## Lista de deseos
+
+- `DiscListPage` recibe `status` ("Owned" por defecto; `WishlistPage` lo pasa a "Wanted"). El estado lo
+  decide la ruta, no la URL; el resto de filtros siguen en la query (`?search=&format=&genre=&sort=&page=`).
+  En deseos el orden por defecto es `priority` (solo existe ahí) y el filtro de género usa `/genres?status=Wanted`.
+- La tarjeta de un deseo muestra la prioridad (Alta/Media/Baja) y un botón **¡Lo compré!** (fuera del enlace
+  de la tarjeta, porque un botón dentro de un `<a>` no es HTML válido). Abre `AcquireDialog`
+  (precio opcional, fecha de compra —hoy por defecto— y estado Nuevo/Usado) y llama a
+  `POST /api/discs/{id}/acquire`; tras el éxito: toast "Movido a tu colección" e invalidación de listas y estadísticas.
+- El formulario tiene "¿Dónde va?" (Colección / Lista de deseos) y, para deseos, "Prioridad" (Media por
+  defecto). En deseos **se ocultan precio y fecha de compra** (no hay compra todavía) y se envían como `null`;
+  se piden después en "¡Lo compré!". `/wishlist?new=1` abre el modal con "Lista de deseos" preseleccionada.
+- El detalle muestra la lista y la prioridad; "volver" y "borrar" llevan a la lista correcta.
+- En el perfil, la tarjeta de Discogs permite también **importar la lista de deseos** (`DiscogsImportDialog`
+  con `kind="collection" | "wantlist"`). Al importar la colección se avisa de cuántos deseos pasarán a ella.
+
+## Estadísticas
+
+`/stats` consume `GET /api/stats` (clave de caché `["stats"]`, que se invalida al crear, editar, borrar,
+comprar o importar). Muestra tarjetas de resumen, barras por género, formato y década, compras por año
+(tabla Año/Discos/Gasto) y los artistas más frecuentes.
+Los gráficos usan **Recharts 3** (compatible con React 19) mediante `src/components/ui/chart.tsx` de shadcn
+(`npx shadcn@latest add chart`); las barras usan el color de acento del tema (`--primary`), que cambia
+en modo oscuro. La página se carga de forma perezosa: Recharts (~360 kB) va en su propio chunk y no
+engorda el principal. Si el CLI de shadcn pide sobrescribir `card.tsx`, responde que no.
+
 ## Autenticación
 
 La API usa una cookie HttpOnly (`ProyectoDisco.Auth`); el frontend nunca ve el token. Como en
@@ -77,7 +121,7 @@ desarrollo `/api` pasa por el proxy de Vite, la cookie es de mismo origen (sin C
 - **401 global**: `providers.tsx` usa `QueryCache`/`MutationCache` con `onError`; ante un 401 fuera
   de páginas públicas pone `me` a `null` y el guard redirige. Los errores 4xx no se reintentan.
 - **Limpieza al cerrar (y al iniciar) sesión**: se vacía la caché de TanStack Query y se borra la
-  caché de la PWA `api-discs` (`caches.delete`), para que otro usuario del mismo navegador no vea
+  cachés de la PWA `api-discs` y `api-stats` (`caches.delete`), para que otro usuario del mismo navegador no vea
   discos ajenos sin conexión.
 - **Errores**: `ApiError` conserva `status`, `fieldErrors` y `code` (extensión del ProblemDetails,
   p. ej. `discogs_not_connected`). Los errores de Identity ("PasswordTooShort"…) se traducen en
@@ -105,8 +149,8 @@ La app es instalable y funciona parcialmente sin conexión (`vite-plugin-pwa`, c
 
 - **Probarla**: el service worker solo existe en build, no en `npm run dev`.
   `npm run build && npm run preview -- --port 4173` y abrir `http://localhost:4173`.
-  En DevTools > Application se ven el manifest, el service worker y las cachés (`api-discs`, `covers`).
-- **Qué cachea**: los assets de la app (precache), `/api/discs` (red primero, con 3 s de espera; permite ver la colección sin conexión) y las portadas de coverartarchive.org / archive.org (caché primero, 30 días). `/api/metadata`, `/api/discogs` y `/api/auth` no se cachean.
+  En DevTools > Application se ven el manifest, el service worker y las cachés (`api-discs`, `api-stats`, `covers`).
+- **Qué cachea**: los assets de la app (precache), `/api/discs` y `/api/stats` (red primero, con 3 s de espera; permiten ver la colección y las estadísticas sin conexión) y las portadas de coverartarchive.org / archive.org (caché primero, 30 días). `/api/metadata`, `/api/discogs` y `/api/auth` no se cachean.
 - **Actualizaciones**: con `registerType: "prompt"`, al haber versión nueva aparece un aviso "Hay una nueva versión" con el botón "Actualizar" (`src/components/pwa/PwaUpdatePrompt.tsx`).
 - **Instalar en el móvil**: el navegador solo ofrece instalar si la página se sirve por **HTTPS** (o `localhost`). Con la IP de la red local por HTTP no funciona; hay que desplegarla con HTTPS o usar un túnel.
 - **Regenerar iconos**: editar `public/pwa-icon.svg` y ejecutar `npm run generate-pwa-assets` (config en `pwa-assets.config.ts`). Los PNG de `public/` se versionan; no se generan en el build.

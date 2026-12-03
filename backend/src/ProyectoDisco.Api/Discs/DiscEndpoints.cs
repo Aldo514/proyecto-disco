@@ -24,11 +24,12 @@ public static class DiscEndpoints
         group.MapPost("/", Create).ProducesValidationProblem();
         group.MapPut("/{id:int}", Update).ProducesValidationProblem();
         group.MapDelete("/{id:int}", Delete);
+        group.MapPost("/{id:int}/acquire", Acquire).ProducesProblem(StatusCodes.Status409Conflict);
 
         return app;
     }
 
-    private static readonly string[] ValidSorts = ["artist", "title", "year", "-year", "recent", "price"];
+    private static readonly string[] ValidSorts = ["artist", "title", "year", "-year", "recent", "price", "priority"];
 
     // GET /api/discs?search=&format=&condition=&genre=&sort=&page=&pageSize=
     // [AsParameters] agrupa los parámetros de la query string en un único record.
@@ -50,6 +51,15 @@ public static class DiscEndpoints
             if (Enum.TryParse<DiscFormat>(q.Format, ignoreCase: true, out var f) && Enum.IsDefined(f)) format = f;
             else errors["format"] = [$"Valor no válido. Valores permitidos: {string.Join(", ", Enum.GetNames<DiscFormat>())}."];
         }
+        // Status: por defecto Owned, para que la colección no mezcle los deseos.
+        var status = DiscStatus.Owned;
+        if (!string.IsNullOrWhiteSpace(q.Status))
+        {
+            if (Enum.TryParse<DiscStatus>(q.Status, ignoreCase: true, out var st) && Enum.IsDefined(st)) status = st;
+            else errors["status"] = [$"Valor no válido. Valores permitidos: {string.Join(", ", Enum.GetNames<DiscStatus>())}."];
+        }
+        if (sort == "priority" && status != DiscStatus.Wanted)
+            errors["sort"] = ["La ordenación por prioridad solo existe con status=Wanted."];
         DiscCondition? condition = null;
         if (!string.IsNullOrWhiteSpace(q.Condition))
         {
@@ -65,7 +75,7 @@ public static class DiscEndpoints
 
         // IQueryable: la consulta se va componiendo y no se ejecuta hasta ToListAsync/CountAsync.
         // Siempre se parte de los discos del usuario autenticado.
-        IQueryable<Disc> query = db.Discs.AsNoTracking().Where(d => d.UserId == userId);
+        IQueryable<Disc> query = db.Discs.AsNoTracking().Where(d => d.UserId == userId && d.Status == status);
 
         if (!string.IsNullOrWhiteSpace(q.Search))
         {
@@ -94,6 +104,11 @@ public static class DiscEndpoints
             "-year" => query.OrderBy(d => d.Year == null).ThenByDescending(d => d.Year).ThenBy(d => d.Id),
             "recent" => query.OrderByDescending(d => d.CreatedAt).ThenBy(d => d.Id),
             "price" => query.OrderBy(d => d.Price == null).ThenBy(d => d.Price).ThenBy(d => d.Id),
+            // CASE WHEN: High=0, Medium=1, Low=2, sin prioridad=3. No se puede ordenar el texto directamente
+            // (alfabéticamente "High" < "Low" < "Medium"), así que se traduce a un número.
+            "priority" => query
+                .OrderBy(d => d.Priority == WishPriority.High ? 0 : d.Priority == WishPriority.Medium ? 1 : d.Priority == WishPriority.Low ? 2 : 3)
+                .ThenBy(d => d.Artist).ThenBy(d => d.Id),
             _ => query.OrderBy(d => d.Artist).ThenBy(d => d.Year).ThenBy(d => d.Id)
         };
 
@@ -109,13 +124,26 @@ public static class DiscEndpoints
         return TypedResults.Ok(new PagedResponse<DiscResponse>(items, q.Page, q.PageSize, totalCount, totalPages));
     }
 
-    // GET /api/discs/genres: géneros distintos para el desplegable de filtros.
-    private static async Task<Ok<string[]>> GetGenres(ClaimsPrincipal user, AppDbContext db)
+    // GET /api/discs/genres?status=: géneros distintos para el desplegable de filtros, de la colección
+    // (Owned, por defecto) o de la lista de deseos (Wanted). Un parámetro simple de la query se enlaza
+    // por nombre; lo recibimos como texto para poder devolver 400 si no es válido.
+    private static async Task<Results<Ok<string[]>, ValidationProblem>> GetGenres(
+        ClaimsPrincipal user, AppDbContext db, string? status = null)
     {
         var userId = user.GetUserId();
+        var discStatus = DiscStatus.Owned;
+        if (!string.IsNullOrWhiteSpace(status) &&
+            !(Enum.TryParse<DiscStatus>(status, ignoreCase: true, out discStatus) && Enum.IsDefined(discStatus)))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["status"] = [$"Valor no válido. Valores permitidos: {string.Join(", ", Enum.GetNames<DiscStatus>())}."]
+            });
+        }
+
         var genres = await db.Discs
             .AsNoTracking()
-            .Where(d => d.UserId == userId && d.Genre != null && d.Genre != "")
+            .Where(d => d.UserId == userId && d.Status == discStatus && d.Genre != null && d.Genre != "")
             .Select(d => d.Genre!)
             .Distinct()
             .OrderBy(g => g)
@@ -155,8 +183,11 @@ public static class DiscEndpoints
             Price = request.Price,
             PurchaseDate = request.PurchaseDate,
             CoverUrl = request.CoverUrl,
-            Notes = request.Notes
+            Notes = request.Notes,
+            Status = request.Status ?? DiscStatus.Owned
         };
+        // Solo un deseo tiene prioridad; en Owned se descarta.
+        disc.Priority = disc.Status == DiscStatus.Wanted ? request.Priority : null;
 
         db.Discs.Add(disc);
         await db.SaveChangesAsync();
@@ -190,11 +221,43 @@ public static class DiscEndpoints
         disc.PurchaseDate = request.PurchaseDate;
         disc.CoverUrl = request.CoverUrl;
         disc.Notes = request.Notes;
+        // Si el cliente no envía status, se conserva el actual (un PUT antiguo no debe mover el disco).
+        disc.Status = request.Status ?? disc.Status;
+        disc.Priority = disc.Status == DiscStatus.Wanted ? request.Priority : null;
 
         await db.SaveChangesAsync();
 
         // 204 No Content: la operación fue bien y no hace falta devolver cuerpo.
         return TypedResults.NoContent();
+    }
+
+    // POST /api/discs/5/acquire: "lo he comprado". Pasa un disco de la lista de deseos a la colección.
+    // El cuerpo es opcional: al declarar el parámetro como nullable, .NET no exige enviarlo.
+    // Un conflicto de estado (ya es Owned) se responde con 409, no con 400: la petición es válida,
+    // pero choca con el estado actual del recurso.
+    private static async Task<Results<Ok<DiscResponse>, NotFound, ProblemHttpResult>> Acquire(
+        int id, AcquireRequest? request, ClaimsPrincipal user, AppDbContext db)
+    {
+        var userId = user.GetUserId();
+        var disc = await db.Discs.FirstOrDefaultAsync(d => d.Id == id && d.UserId == userId);
+        if (disc is null)
+            return TypedResults.NotFound();
+
+        if (disc.Status == DiscStatus.Owned)
+            return TypedResults.Problem(
+                title: "El disco ya está en la colección",
+                detail: "Solo se pueden adquirir los discos de la lista de deseos.",
+                statusCode: StatusCodes.Status409Conflict);
+
+        disc.Status = DiscStatus.Owned;
+        disc.Priority = null;
+        disc.Price = request?.Price ?? disc.Price;
+        // Sin fecha indicada, se asume que la compra es hoy.
+        disc.PurchaseDate = request?.PurchaseDate ?? DateOnly.FromDateTime(DateTime.Today);
+        disc.Condition = request?.Condition ?? disc.Condition;
+
+        await db.SaveChangesAsync();
+        return TypedResults.Ok(DiscResponse.FromEntity(disc));
     }
 
     // DELETE /api/discs/5

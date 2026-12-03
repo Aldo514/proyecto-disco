@@ -12,22 +12,57 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { needsDiscogsConnection, useImportFromDiscogs, useImportPreview } from "../api/discogs"
+import type { ImportKind } from "../api/keys"
+
+// Textos y recuentos propios de cada tipo de importación. Así el diálogo es el mismo para la
+// colección y para la lista de deseos (wantlist) y solo cambian estas etiquetas.
+const COPY = {
+  collection: {
+    title: "Importar desde Discogs",
+    description: "Añade a tu colección los discos de tu cuenta de Discogs que aún no tienes aquí.",
+    loading: "{copy.loading}",
+    alreadyHave: "Ya importados",
+    toImport: "Se importarán",
+    duplicatesNote: "Los posibles duplicados coinciden con discos que añadiste a mano y no se importarán.",
+    upToDate: "Tu colección ya está al día",
+    unit: ["disco", "discos"],
+  },
+  wantlist: {
+    title: "Importar lista de deseos de Discogs",
+    description: "Añade a tu lista de deseos los discos de tu wantlist de Discogs que aún no tienes aquí.",
+    loading: "Leyendo tu lista de deseos de Discogs…",
+    alreadyHave: "Ya en tu colección o deseos",
+    toImport: "Se añadirán",
+    duplicatesNote: "Los posibles duplicados coinciden con discos que ya tienes (añadidos a mano) y no se añadirán.",
+    upToDate: "Tu lista de deseos ya está al día",
+    unit: ["deseo", "deseos"],
+  },
+} as const satisfies Record<ImportKind, object>
 
 interface Props {
+  kind: ImportKind
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
 // Diálogo de importación: primero muestra una vista previa (sin escribir nada) y solo
 // importa cuando el usuario pulsa el botón de confirmar.
-export function DiscogsImportDialog({ open, onOpenChange }: Props) {
-  const preview = useImportPreview(open)
-  const importer = useImportFromDiscogs()
+export function DiscogsImportDialog({ kind, open, onOpenChange }: Props) {
+  const copy = COPY[kind]
+  const preview = useImportPreview(kind, open)
+  const importer = useImportFromDiscogs(kind)
 
   async function handleImport() {
     try {
       const result = await importer.mutateAsync()
-      toast.success(`Importados ${result.imported} ${result.imported === 1 ? "disco" : "discos"}`)
+      const unit = result.imported === 1 ? copy.unit[0] : copy.unit[1]
+      const promoted = result.promotedFromWishlist
+      toast.success(
+        kind === "wantlist"
+          ? `Añadidos ${result.imported} ${unit}`
+          : `Importados ${result.imported} ${unit}` +
+              (promoted > 0 ? ` y ${promoted} ${promoted === 1 ? "deseo pasó" : "deseos pasaron"} a la colección` : ""),
+      )
       onOpenChange(false)
     } catch (err) {
       // Si hay que conectar Discogs, el aviso con el botón ya se muestra en el diálogo.
@@ -37,6 +72,8 @@ export function DiscogsImportDialog({ open, onOpenChange }: Props) {
 
   const data = preview.data
   const busy = importer.isPending
+  // Aunque no haya discos nuevos, puede haber deseos que pasen a la colección.
+  const nothingToDo = !!data && data.toImport === 0 && data.fromWishlist === 0
   // Error de la vista previa o, si falla el import en sí, el de la importación.
   const error = preview.error ?? importer.error
 
@@ -48,10 +85,8 @@ export function DiscogsImportDialog({ open, onOpenChange }: Props) {
           recortan en vez de desbordar. Si el contenido es alto, el diálogo hace scroll. */}
       <DialogContent className="max-h-[calc(100svh-2rem)] grid-cols-[minmax(0,1fr)] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Importar desde Discogs</DialogTitle>
-          <DialogDescription>
-            Añade a tu colección los discos de tu cuenta de Discogs que aún no tienes aquí.
-          </DialogDescription>
+          <DialogTitle>{copy.title}</DialogTitle>
+          <DialogDescription>{copy.description}</DialogDescription>
         </DialogHeader>
 
         <div aria-live="polite" className="min-w-0">
@@ -73,17 +108,20 @@ export function DiscogsImportDialog({ open, onOpenChange }: Props) {
                 <dd className="min-w-0 text-right [overflow-wrap:anywhere]">{data.username}</dd>
                 <dt className="text-muted-foreground">Total en Discogs</dt>
                 <dd className="min-w-0 text-right [overflow-wrap:anywhere]">{data.totalInDiscogs}</dd>
-                <dt className="text-muted-foreground">Ya importados</dt>
-                <dd className="min-w-0 text-right [overflow-wrap:anywhere]">{data.alreadyImported}</dd>
+                <dt className="text-muted-foreground">{copy.alreadyHave}</dt>
+                <dd className="min-w-0 text-right [overflow-wrap:anywhere]">{data.alreadyHave}</dd>
                 <dt className="text-muted-foreground">Posibles duplicados</dt>
                 <dd className="min-w-0 text-right [overflow-wrap:anywhere]">{data.possibleDuplicates}</dd>
-                <dt className="font-medium">Se importarán</dt>
+                <dt className="font-medium">{copy.toImport}</dt>
                 <dd className="min-w-0 text-right font-medium [overflow-wrap:anywhere]">{data.toImport}</dd>
               </dl>
-              {data.possibleDuplicates > 0 && (
-                <p className="text-xs text-muted-foreground">
-                  Los posibles duplicados coinciden con discos que añadiste a mano y no se importarán.
+              {data.fromWishlist > 0 && (
+                <p className="text-sm">
+                  Pasarán de deseos a la colección: <strong>{data.fromWishlist}</strong>
                 </p>
+              )}
+              {data.possibleDuplicates > 0 && (
+                <p className="text-xs text-muted-foreground">{copy.duplicatesNote}</p>
               )}
               {data.sample.length > 0 && (
                 <div className="min-w-0">
@@ -100,9 +138,7 @@ export function DiscogsImportDialog({ open, onOpenChange }: Props) {
                   </ul>
                 </div>
               )}
-              {data.toImport === 0 && (
-                <p className="text-sm text-muted-foreground">Tu colección ya está al día</p>
-              )}
+              {nothingToDo && <p className="text-sm text-muted-foreground">{copy.upToDate}</p>}
             </div>
           )}
         </div>
@@ -121,12 +157,12 @@ export function DiscogsImportDialog({ open, onOpenChange }: Props) {
               Ir a mi perfil
             </Link>
           )}
-          <Button disabled={!data || data.toImport === 0 || busy} onClick={handleImport}>
+          <Button disabled={!data || nothingToDo || busy} onClick={handleImport}>
             {busy && <Loader2 className="animate-spin" aria-hidden />}
             {busy
               ? "Importando…"
               : data && data.toImport > 0
-                ? `Importar ${data.toImport} ${data.toImport === 1 ? "disco" : "discos"}`
+                ? `Importar ${data.toImport} ${data.toImport === 1 ? copy.unit[0] : copy.unit[1]}`
                 : "Importar"}
           </Button>
         </DialogFooter>
