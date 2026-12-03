@@ -14,9 +14,20 @@ public static class DiscogsRegistration
         services.AddSingleton<DiscogsRateLimiter>();
         services.AddTransient<DiscogsRateLimitHandler>();
 
-        // HttpClient tipado. Sin client.Timeout: los plazos los gestiona la política de resiliencia.
-        var client = services.AddHttpClient<DiscogsClient>();
+        // Dos HttpClient tipados (API de datos y flujo OAuth) con la misma resiliencia y el mismo
+        // limitador (singleton: comparten el ritmo de 1 petición/segundo).
+        services.AddHttpClient<DiscogsClient>().AddDiscogsPipeline();
+        services.AddHttpClient<DiscogsOAuthService>().AddDiscogsPipeline();
 
+        services.AddScoped<DiscogsAccountService>();
+        services.AddScoped<IMetadataProvider, DiscogsMetadataProvider>();
+        services.AddScoped<DiscogsImportService>();
+        return services;
+    }
+
+    // Sin client.Timeout: los plazos los gestiona la política de resiliencia.
+    private static void AddDiscogsPipeline(this IHttpClientBuilder client)
+    {
         // Se registra ANTES que el limitador: cada reintento vuelve a pasar por él.
         client.AddResilienceHandler("discogs", pipeline =>
         {
@@ -34,9 +45,5 @@ public static class DiscogsRegistration
             pipeline.AddTimeout(TimeSpan.FromSeconds(10)); // Plazo de cada intento
         });
         client.AddHttpMessageHandler<DiscogsRateLimitHandler>();
-
-        services.AddScoped<IMetadataProvider, DiscogsMetadataProvider>();
-        services.AddScoped<DiscogsImportService>();
-        return services;
     }
 }

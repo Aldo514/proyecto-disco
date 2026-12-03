@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -8,6 +9,10 @@ namespace ProyectoDisco.Api.Discogs;
 
 // HttpClient tipado para la API de Discogs. Solo se ocupa de hablar con la red y deserializar;
 // el mapeo a nuestros modelos lo hacen el proveedor de metadatos y el servicio de importación.
+//
+// Usa dos tipos de credenciales:
+//  (a) Búsqueda: las de la APP (ConsumerKey/ConsumerSecret), cabecera "Discogs key=..., secret=...".
+//  (b) Colección: las OAuth del USUARIO, cabecera OAuth firmada con el access token.
 public class DiscogsClient
 {
     private readonly HttpClient _http;
@@ -22,26 +27,12 @@ public class DiscogsClient
         _http.DefaultRequestHeaders.UserAgent.ParseAdd(_options.UserAgent);
     }
 
-    // Username configurado (lanza DiscogsNotConfiguredException si falta token o usuario).
-    public string RequireUsername()
-    {
-        EnsureConfigured();
-        return _options.Username!;
-    }
-
-    private void EnsureConfigured()
-    {
-        if (string.IsNullOrWhiteSpace(_options.Token) || string.IsNullOrWhiteSpace(_options.Username))
-            throw new DiscogsNotConfiguredException();
-    }
-
-    // La cabecera Authorization se añade por petición (nunca se loguea). Lanza HttpRequestException
+    // La cabecera Authorization se pone por petición (nunca se loguea). Lanza HttpRequestException
     // con StatusCode si la respuesta no es 2xx.
-    private async Task<T> GetAsync<T>(string relativeUrl, CancellationToken ct)
+    private async Task<T> GetAsync<T>(string relativeUrl, AuthenticationHeaderValue authorization, CancellationToken ct)
     {
-        EnsureConfigured();
         using var request = new HttpRequestMessage(HttpMethod.Get, relativeUrl);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Discogs", $"token={_options.Token}");
+        request.Headers.Authorization = authorization;
 
         using var response = await _http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
@@ -50,14 +41,35 @@ public class DiscogsClient
         return body ?? throw new HttpRequestException("Respuesta vacía de Discogs.");
     }
 
-    public Task<DiscogsSearchResponse> SearchReleasesAsync(string query, CancellationToken ct) =>
-        GetAsync<DiscogsSearchResponse>(
-            $"database/search?q={Uri.EscapeDataString(query)}&type=release&per_page=10", ct);
+    // (a) Búsqueda con las credenciales de la app.
+    public Task<DiscogsSearchResponse> SearchReleasesAsync(string query, CancellationToken ct)
+    {
+        if (!_options.HasAppCredentials) throw new DiscogsNotConfiguredException();
+        return GetAsync<DiscogsSearchResponse>(
+            $"database/search?q={Uri.EscapeDataString(query)}&type=release&per_page=10",
+            new AuthenticationHeaderValue("Discogs", $"key={_options.ConsumerKey}, secret={_options.ConsumerSecret}"),
+            ct);
+    }
 
-    public Task<DiscogsCollectionResponse> GetCollectionPageAsync(int page, CancellationToken ct) =>
-        GetAsync<DiscogsCollectionResponse>(
-            $"users/{Uri.EscapeDataString(RequireUsername())}/collection/folders/0/releases" +
-            $"?per_page=100&page={page}&sort=added&sort_order=asc", ct);
+    // (b) Colección del usuario, firmada con SU access token. Un 401 significa que revocó el acceso.
+    public async Task<DiscogsCollectionResponse> GetCollectionPageAsync(
+        DiscogsUserCredentials credentials, int page, CancellationToken ct)
+    {
+        if (!_options.HasAppCredentials) throw new DiscogsNotConfiguredException();
+        try
+        {
+            return await GetAsync<DiscogsCollectionResponse>(
+                $"users/{Uri.EscapeDataString(credentials.Username)}/collection/folders/0/releases" +
+                $"?per_page=100&page={page}&sort=added&sort_order=asc",
+                DiscogsOAuthHeader.Create(_options.ConsumerKey!, _options.ConsumerSecret!,
+                    token: credentials.AccessToken, tokenSecret: credentials.AccessTokenSecret),
+                ct);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            throw new DiscogsReconnectRequiredException();
+        }
+    }
 }
 
 // --- Modelos para deserializar el JSON de Discogs (solo los campos que usamos) ---

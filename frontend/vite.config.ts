@@ -75,7 +75,10 @@ export default defineConfig(({ mode }) => {
                 cacheableResponse: { statuses: [0, 200] },
               },
             },
-            // /api/metadata no se cachea a propósito: no hay regla para él.
+            // Ni /api/metadata, ni /api/discogs, ni /api/auth se cachean a propósito: no hay regla para
+            // ellos. Son datos de sesión o de terceros (estado de la vinculación, login) que no deben
+            // servirse obsoletos ni quedar guardados en el dispositivo. Solo /api/discs va a caché.
+            // (El modo sin conexión de la sesión se resuelve en el cliente, ver useCurrentUser.)
           ],
         },
         // Solo en build/preview: en desarrollo el service worker estorba.
@@ -89,7 +92,7 @@ export default defineConfig(({ mode }) => {
     build: {
       rolldownOptions: {
         output: {
-          // Separa las librerÃ­as grandes en chunks propios: se cachean aparte y el chunk
+          // Separa las librerías grandes en chunks propios: se cachean aparte y el chunk
           // principal queda por debajo de 500 kB.
           codeSplitting: {
             groups: [
@@ -102,7 +105,7 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       port: 5173,
-      // Las peticiones a /api se reenvÃ­an al backend: evita CORS en desarrollo.
+      // Las peticiones a /api se reenvían al backend: evita CORS en desarrollo.
       proxy: { '/api': { target: apiTarget, changeOrigin: true } },
     },
   }

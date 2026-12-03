@@ -8,7 +8,7 @@ Las decisiones importantes que tienen alternativas que merece la pena explicar l
 
 ## Contexto actual
 
-*Última actualización: 2026-12-03 (fases 1 y 2)*
+*Última actualización: 2026-12-03 (fase 3: usuarios y Discogs por usuario)*
 
 - **Qué es:** app web (PWA) para gestionar mi colección de discos, usable en escritorio y móvil.
 - **Para qué:** proyecto personal para modernizar mi perfil (vengo de JavaScript, .NET y SQL Server).
@@ -17,7 +17,8 @@ Las decisiones importantes que tienen alternativas que merece la pena explicar l
   - ✅ Entorno: Git, GitHub, .NET 10, Node y PostgreSQL 17.
   - ✅ Backend: CRUD de discos con búsqueda, filtros y paginación; autocompletar e importación desde Discogs.
   - ✅ Frontend: React con lista, detalle, formulario y autocompletar. Es una PWA instalable.
-  - ⏳ Siguiente: fase 3 (usuarios, lista de deseos, estadísticas).
+  - ✅ Usuarios: registro, login y perfil; cada usuario ve solo sus discos y puede vincular su cuenta de Discogs (OAuth).
+  - ⏳ Siguiente: lista de deseos y estadísticas; después, tests, CI y despliegue (fase 4).
 - **Repositorio:** https://github.com/Aldo514/proyecto-disco
 
 ---
@@ -26,6 +27,20 @@ Las decisiones importantes que tienen alternativas que merece la pena explicar l
 
 | Fecha | Decisión | Motivo | Más info |
 |---|---|---|---|
+| 2026-12-03 | "Añadir disco" abre un **modal** amplio sobre la colección (estado en la URL: `/?new=1`) en vez de ir a otra página. La edición sigue siendo una página | Decisión del autor: no perder de vista la colección al registrar un disco. Al estar en la URL, el botón Atrás cierra el modal | — |
+| 2026-12-03 | Vincular Discogs e importar la colección solo se hace desde el **perfil** | Decisión del autor: es opcional y no debe ocupar espacio en la pantalla principal | — |
+| 2026-12-03 | Sin conexión, la app recuerda el último usuario (`pd.lastUser` en `localStorage`) para seguir mostrando la colección guardada en caché. Se borra al cerrar sesión o al recibir un 401 | Sin conexión no se puede comprobar la sesión; sin esto, la PWA mandaría a `/login` y no se vería nada | `frontend/README.md` |
+| 2026-12-03 | Al iniciar y al cerrar sesión se vacían la caché de React Query y la de la PWA (`api-discs`) | Que otra persona que use el mismo navegador no vea discos ajenos sin conexión | `features/auth/api/auth.ts` |
+| 2026-12-03 | `/api/auth/me` solo devuelve el email. El estado de Discogs se consulta en `/api/discogs/connection` | Que la autenticación no dependa de Discogs | — |
+| 2026-12-03 | Los tokens OAuth de cada usuario se guardan **cifrados** con Data Protection en la tabla `DiscogsAccounts`. El secreto temporal del primer paso solo vive 15 minutos en la memoria del servidor | Son credenciales de terceros: si alguien lee la BD, no puede usarlas. Además, nunca pasan por el navegador | `backend/README.md` |
+| 2026-12-03 | Discogs por usuario con **OAuth 1.0a** (firma PLAINTEXT sobre HTTPS). La búsqueda usa la *consumer key/secret* de la app y se elimina el token personal global | Cada amigo vincula su propia cuenta sin dar su contraseña; quien no tenga Discogs puede seguir usando la búsqueda | `backend/README.md` |
+| 2026-12-03 | Al registrarse, el email se marca como confirmado (**temporal**) y el enlace para restablecer la contraseña se escribe en el log de la API | Aún no se envían correos. Sin email confirmado, Identity no permite restablecer la contraseña. Se quitará cuando haya envío real de correos | `backend/src/ProyectoDisco.Api/Auth/` |
+| 2026-12-03 | Los discos que existían antes de crear usuarios (`UserId` vacío) pasan al usuario cuyo email coincide con el user-secret `Owner:Email` | Conservar la colección ya importada sin tener que repetir la importación | `Auth/OrphanDiscsClaimer.cs` |
+| 2026-12-03 | Límite de 10 intentos por minuto y por IP en el registro, el login y la recuperación de contraseña, y bloqueo de la cuenta durante 5 minutos tras 5 fallos | Frenar los ataques de fuerza bruta, porque el registro es abierto | `Program.cs` |
+| 2026-12-03 | Las claves de Data Protection (cifran la cookie de sesión y los tokens de Discogs) se guardan en PostgreSQL | Las sesiones siguen siendo válidas tras reiniciar la API o desplegarla en otra máquina | `Program.cs` |
+| 2026-12-03 | Sesión con **cookie HttpOnly** (no JWT). La API responde 401/403 en vez de redirigir | El frontend y la API comparten origen. JavaScript no puede leer la cookie, así que un ataque XSS no puede robarla | — |
+| 2026-12-03 | Cada disco pertenece a un usuario (`UserId`). Pedir un disco de otro usuario devuelve **404** (no 403) | No revelar qué discos existen | `Discs/DiscEndpoints.cs` |
+| 2026-12-03 | Endpoint `DELETE /api/dev/test-users` disponible **solo en Development** | Borrar los usuarios de prueba (`@example.com`) que crean las comprobaciones automáticas | `Auth/DevEndpoints.cs` |
 | 2026-12-03 | Fase 3 (alcance): usuarios + Discogs por usuario con OAuth. La lista de deseos y las estadísticas quedan para después | Decisión del autor: primero lo necesario para compartir la app con amigos | `roadmap.md` |
 | 2026-12-03 | Fase 3: registro **abierto** a cualquiera | Decisión del autor: compartir la app con un enlace. Cada usuario solo ve sus datos; habrá límite de intentos en el login y el registro | — |
 | 2026-12-03 | Fase 3: login con **email y contraseña** (ASP.NET Core Identity con cookie) | Decisión del autor: es lo más completo para aprender y no depende de terceros | — |

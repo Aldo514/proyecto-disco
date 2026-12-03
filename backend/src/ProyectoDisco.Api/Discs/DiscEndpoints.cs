@@ -1,5 +1,7 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
+using ProyectoDisco.Api.Auth;
 using ProyectoDisco.Api.Common;
 using ProyectoDisco.Api.Data;
 using ProyectoDisco.Api.Models;
@@ -13,7 +15,8 @@ public static class DiscEndpoints
     public static IEndpointRouteBuilder MapDiscEndpoints(this IEndpointRouteBuilder app)
     {
         // MapGroup: todas las rutas comparten el prefijo /api/discs y la etiqueta en la documentación.
-        var group = app.MapGroup("/api/discs").WithTags("Discs");
+        // RequireAuthorization(): sin cookie de sesión válida, 401. Cada handler filtra además por UserId.
+        var group = app.MapGroup("/api/discs").WithTags("Discs").RequireAuthorization();
 
         group.MapGet("/", GetAll);
         group.MapGet("/genres", GetGenres);
@@ -31,8 +34,10 @@ public static class DiscEndpoints
     // [AsParameters] agrupa los parámetros de la query string en un único record.
     // AsNoTracking: solo leemos, así que EF no necesita vigilar cambios en los objetos (más rápido).
     private static async Task<Results<Ok<PagedResponse<DiscResponse>>, ValidationProblem>> GetAll(
-        [AsParameters] DiscListQuery q, AppDbContext db)
+        [AsParameters] DiscListQuery q, ClaimsPrincipal user, AppDbContext db)
     {
+        var userId = user.GetUserId();
+
         // Validación manual de los parámetros de la query.
         var errors = new Dictionary<string, string[]>();
         var sort = (q.Sort ?? "artist").ToLowerInvariant();
@@ -59,7 +64,8 @@ public static class DiscEndpoints
             return TypedResults.ValidationProblem(errors);
 
         // IQueryable: la consulta se va componiendo y no se ejecuta hasta ToListAsync/CountAsync.
-        IQueryable<Disc> query = db.Discs.AsNoTracking();
+        // Siempre se parte de los discos del usuario autenticado.
+        IQueryable<Disc> query = db.Discs.AsNoTracking().Where(d => d.UserId == userId);
 
         if (!string.IsNullOrWhiteSpace(q.Search))
         {
@@ -104,11 +110,12 @@ public static class DiscEndpoints
     }
 
     // GET /api/discs/genres: géneros distintos para el desplegable de filtros.
-    private static async Task<Ok<string[]>> GetGenres(AppDbContext db)
+    private static async Task<Ok<string[]>> GetGenres(ClaimsPrincipal user, AppDbContext db)
     {
+        var userId = user.GetUserId();
         var genres = await db.Discs
             .AsNoTracking()
-            .Where(d => d.Genre != null && d.Genre != "")
+            .Where(d => d.UserId == userId && d.Genre != null && d.Genre != "")
             .Select(d => d.Genre!)
             .Distinct()
             .OrderBy(g => g)
@@ -120,9 +127,11 @@ public static class DiscEndpoints
     // GET /api/discs/5
     // Results<A, B>: el método declara en su firma que puede devolver 200 o 404.
     // Así OpenAPI documenta ambas respuestas automáticamente.
-    private static async Task<Results<Ok<DiscResponse>, NotFound>> GetById(int id, AppDbContext db)
+    private static async Task<Results<Ok<DiscResponse>, NotFound>> GetById(int id, ClaimsPrincipal user, AppDbContext db)
     {
-        var disc = await db.Discs.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id);
+        // Un disco de otro usuario da 404 (no 403) para no revelar que existe.
+        var userId = user.GetUserId();
+        var disc = await db.Discs.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id && d.UserId == userId);
 
         return disc is null
             ? TypedResults.NotFound()
@@ -131,10 +140,11 @@ public static class DiscEndpoints
 
     // POST /api/discs
     // La validación de DiscRequest (atributos [Required], [Range]...) la hace .NET 10 antes de entrar aquí.
-    private static async Task<CreatedAtRoute<DiscResponse>> Create(DiscRequest request, AppDbContext db)
+    private static async Task<CreatedAtRoute<DiscResponse>> Create(DiscRequest request, ClaimsPrincipal user, AppDbContext db)
     {
         var disc = new Disc
         {
+            UserId = user.GetUserId(),
             Title = request.Title,
             Artist = request.Artist,
             Year = request.Year,
@@ -156,11 +166,14 @@ public static class DiscEndpoints
     }
 
     // PUT /api/discs/5
-    // FindAsync carga la entidad CON seguimiento (tracking): EF guarda una copia de sus valores
-    // originales y, en SaveChangesAsync, genera un UPDATE solo con las columnas que han cambiado.
-    private static async Task<Results<NoContent, NotFound>> Update(int id, DiscRequest request, AppDbContext db)
+    // FirstOrDefaultAsync (sin AsNoTracking) carga la entidad CON seguimiento (tracking): EF guarda una
+    // copia de sus valores originales y, en SaveChangesAsync, genera un UPDATE solo con las columnas
+    // que han cambiado. No usamos FindAsync porque solo busca por clave y no permite filtrar por UserId.
+    private static async Task<Results<NoContent, NotFound>> Update(
+        int id, DiscRequest request, ClaimsPrincipal user, AppDbContext db)
     {
-        var disc = await db.Discs.FindAsync(id);
+        var userId = user.GetUserId();
+        var disc = await db.Discs.FirstOrDefaultAsync(d => d.Id == id && d.UserId == userId);
         if (disc is null)
         {
             return TypedResults.NotFound();
@@ -187,9 +200,10 @@ public static class DiscEndpoints
     // DELETE /api/discs/5
     // ExecuteDeleteAsync (EF Core 7+) lanza un DELETE directo en la base de datos sin cargar
     // la entidad en memoria. Devuelve el número de filas borradas: 0 significa que no existía.
-    private static async Task<Results<NoContent, NotFound>> Delete(int id, AppDbContext db)
+    private static async Task<Results<NoContent, NotFound>> Delete(int id, ClaimsPrincipal user, AppDbContext db)
     {
-        var deleted = await db.Discs.Where(d => d.Id == id).ExecuteDeleteAsync();
+        var userId = user.GetUserId();
+        var deleted = await db.Discs.Where(d => d.Id == id && d.UserId == userId).ExecuteDeleteAsync();
 
         return deleted == 0
             ? TypedResults.NotFound()

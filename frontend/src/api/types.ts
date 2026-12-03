@@ -10,6 +10,7 @@ export type DiscPage = Schemas["PagedResponseOfDiscResponse"]
 export type MetadataResult = Schemas["MetadataResult"]
 export type ImportPreview = Schemas["ImportPreviewResponse"]
 export type ImportResult = Schemas["ImportResultResponse"]
+export type CurrentUser = Schemas["MeResponse"]
 export type DiscFormat = Schemas["DiscFormat"]
 export type DiscCondition = Schemas["DiscCondition"]
 

@@ -12,13 +12,15 @@ backend/
 └── src/ProyectoDisco.Api/
     ├── Program.cs                  # Arranque: servicios y pipeline HTTP
     ├── Models/Disc.cs              # Entidad (tabla Discs)
+    ├── Models/DiscogsAccount.cs    # Cuenta de Discogs vinculada (tokens cifrados)
     ├── Data/AppDbContext.cs        # DbContext de EF Core
     ├── Data/Migrations/            # Migraciones generadas por EF Core
     ├── Discs/DiscDtos.cs           # DTOs de entrada y salida + validación
     ├── Discs/DiscEndpoints.cs      # Rutas /api/discs
     ├── Common/PagedResponse.cs     # Respuesta paginada genérica
     ├── Metadata/                   # Autocompletar (IMetadataProvider); MusicBrainz conservado sin registrar
-    ├── Discogs/                    # Cliente, autocompletar e importación de la colección de Discogs
+    ├── Auth/                       # Identity: endpoints de sesión, email simulado, reclamo de discos huérfanos
+    ├── Discogs/                    # Cliente, OAuth 1.0a, cuentas vinculadas, autocompletar e importación
     └── ProyectoDisco.Api.http      # Peticiones de prueba (extensión REST Client)
 ```
 
@@ -55,11 +57,17 @@ Después abre **http://localhost:5148/scalar** para ver y probar los endpoints.
 
 ## Endpoints
 
+Todas las rutas `/api/discs`, `/api/discogs` y `/api/metadata` **requieren sesión** (401 si no la hay) y cada usuario solo ve sus propios datos.
+
 | Método | Ruta | Estado |
 |---|---|---|
+| POST | `/api/auth/register`, `/api/auth/login?useCookies=true`, `/api/auth/forgotPassword`, `/api/auth/resetPassword` (públicas, con límite de intentos) | ✅ |
+| POST | `/api/auth/logout` (204; requiere sesión) | ✅ |
+| GET | `/api/auth/me` (`{ email }`; requiere sesión) | ✅ |
 | GET | `/api/discs` (query: `search`, `format`, `condition`, `genre`, `sort`, `page`, `pageSize`; devuelve `PagedResponse`) | ✅ |
 | GET | `/api/discs/genres` (géneros distintos, ordenados) | ✅ |
-| GET | `/api/metadata/search?query=` (autocompletar con Discogs; 502 si falla Discogs, 503 si no está configurado) | ✅ |
+| GET | `/api/metadata/search?query=` (autocompletar con Discogs (credenciales de la app); 502 si falla Discogs, 503 si no está configurado) | ✅ |
+| GET/POST/DELETE | `/api/discogs/connection`, `/connect`, `/callback` (vinculación OAuth de la cuenta de Discogs; ver sección Discogs) | ✅ |
 | GET | `/api/discogs/import/preview` (recuentos de lo que se importaría; no guarda nada) | ✅ |
 | POST | `/api/discogs/import` (importa la colección sin duplicar; idempotente) | ✅ |
 | GET | `/api/discs/{id}` | ✅ |
@@ -67,29 +75,119 @@ Después abre **http://localhost:5148/scalar** para ver y probar los endpoints.
 | PUT | `/api/discs/{id}` | ✅ |
 | DELETE | `/api/discs/{id}` | ✅ |
 
-## Discogs: autocompletar e importación
+## Usuarios y autenticación
 
-El autocompletar (`/api/metadata/search`) y la importación de tu colección usan la API de Discogs.
+Login con **email + contraseña** usando **ASP.NET Core Identity** y una **cookie de sesión**. El registro está abierto y cada usuario solo ve sus discos.
 
-**Configuración** (solo en local, con user-secrets; nunca en archivos del repositorio):
+**Endpoints** (`/api/auth`, generados por `MapIdentityApi` salvo `logout` y `me`): `register`, `login`, `refresh`, `confirmEmail`, `resendConfirmationEmail`, `forgotPassword`, `resetPassword`, `manage/info`, `manage/2fa`, más `POST logout` (204) y `GET me` (`{ email }`).
 
-1. En Discogs: *Settings > Developers > Generate new token* (token personal).
-2. Guárdalo junto a tu nombre de usuario:
+**Cómo funciona la cookie:**
+1. `POST /api/auth/login?useCookies=true` con `{ "email": "...", "password": "..." }` devuelve 200 y una cookie `ProyectoDisco.Auth` (HttpOnly, SameSite Lax, 14 días con renovación al usarla). Sin `useCookies=true` devolvería tokens Bearer, que no usamos.
+2. El navegador la reenvía sola en cada petición (el frontend va por el mismo origen gracias al proxy de Vite en `/api`).
+3. Sin sesión, la API responde **401** (no redirige a ninguna página de login).
+4. `POST /api/auth/logout` borra la cookie. En producción irá tras HTTPS (`SecurePolicy = SameAsRequest`).
+5. Las claves que cifran la cookie se guardan en la tabla `DataProtectionKeys`, así que las sesiones sobreviven a reinicios.
+
+**Contraseña:** mínimo 8 caracteres, con mayúscula, minúscula y dígito. Tras 5 intentos fallidos la cuenta se bloquea 5 minutos. El email debe ser único.
+
+**Límite de intentos:** `register`, `login`, `forgotPassword` y `resetPassword` admiten 10 peticiones por minuto y por IP; al superarlo devuelven **429** (ProblemDetails en español).
+
+**"Olvidé mi contraseña":** de momento NO se envían emails (`Auth/ConsoleEmailSender.cs`). Tras `POST /api/auth/forgotPassword` con `{ "email": "..." }`, el enlace aparece en el **log de la API** (nivel Warning, `[EMAIL simulado]`), con la forma `{App:FrontendUrl}/reset-password?email=...&code=...`. `App:FrontendUrl` está en `appsettings.json` (`http://localhost:5173`). Con `{ email, resetCode, newPassword }` a `resetPassword` se cambia la contraseña. En la fase 4 se sustituirá por un servicio de email real. Mientras tanto, el email se marca como confirmado al registrarse (Identity solo envía el enlace de reset a emails confirmados); con emails reales habrá que exigir la confirmación.
+
+**Asignar los discos existentes** (anteriores a las cuentas, con `UserId` NULL y por tanto invisibles): guarda tu email en los user-secrets y regístrate con él. Al arrancar la API y justo después de un registro correcto, `OrphanDiscsClaimer` asigna todos los discos sin propietario al usuario con ese email y lo anota en el log:
 
 ```powershell
-dotnet user-secrets set "Discogs:Token" "<tu-token>" --project src/ProyectoDisco.Api
-dotnet user-secrets set "Discogs:Username" "<tu-usuario>" --project src/ProyectoDisco.Api
+dotnet user-secrets set "Owner:Email" "tu-email" --project src/ProyectoDisco.Api
 ```
 
-Si falta alguno, los endpoints responden 503 ("Discogs no está configurado..."). `Discogs:UserAgent` (por defecto `ProyectoDisco/0.1`) está en `appsettings.json`.
+(No se pone en `appsettings.json`; si falta, no se asigna nada.) Las migraciones NO se aplican al arrancar: hay que ejecutar `dotnet ef database update`.
 
-**Límites:** Discogs permite 60 peticiones/min con token. El backend limita a ~1 petición/segundo (`DiscogsRateLimiter`), reintenta ante 429/5xx respetando `Retry-After` y cachea las búsquedas 1 hora.
+**Solo en Development:** `DELETE /api/dev/test-users` borra los usuarios con email `@example.com` (y sus discos, en cascada). Sirve para limpiar tras las pruebas; no existe en producción.
+
+## Discogs: autocompletar, vinculación de cuenta (OAuth) e importación
+
+Hay **dos tipos de credenciales** distintos:
+
+| Para qué | Credenciales | Dónde viven |
+|---|---|---|
+| Autocompletar (`/api/metadata/search`) | Las de **la aplicación**: `Discogs:ConsumerKey` y `Discogs:ConsumerSecret` | user-secrets (nunca en archivos ni logs) |
+| Importar la colección | Las de **cada usuario**, obtenidas por OAuth 1.0a | Tabla `DiscogsAccounts`, **cifradas** con Data Protection |
+
+**Configuración (una vez, solo en local):**
+
+1. En Discogs: *Settings > Developers > Create an application*. Te da un *Consumer Key* y un *Consumer Secret*.
+2. Guárdalos en los user-secrets:
+
+```powershell
+dotnet user-secrets set "Discogs:ConsumerKey" "<consumer-key>" --project src/ProyectoDisco.Api
+dotnet user-secrets set "Discogs:ConsumerSecret" "<consumer-secret>" --project src/ProyectoDisco.Api
+```
+
+Sin ellos, la búsqueda y `connect` responden 503. `Discogs:UserAgent` (por defecto `ProyectoDisco/0.1`) está en `appsettings.json`.
+
+**Ya no hacen falta** `Discogs:Token` ni `Discogs:Username` (el antiguo token personal global): el código ya no los lee y puedes borrarlos:
+
+```powershell
+dotnet user-secrets remove "Discogs:Token" --project src/ProyectoDisco.Api
+dotnet user-secrets remove "Discogs:Username" --project src/ProyectoDisco.Api
+```
+
+### Qué es OAuth 1.0a y cómo lo usamos
+
+OAuth permite que un usuario **dé acceso a su cuenta de Discogs a nuestra app sin darnos su contraseña**. Nuestra app se identifica con su consumer key/secret; el usuario autoriza en la web de Discogs; y Discogs nos entrega un **access token** (con su secreto) propio de ese usuario, que no caduca salvo que lo revoque. Cada petición a Discogs en nombre del usuario se **firma** con esos secretos. Usamos el método de firma `PLAINTEXT` (la firma es `consumerSecret&tokenSecret`, codificada con porcentaje), que solo es seguro sobre HTTPS (la API de Discogs lo es). Los secretos viajan en la cabecera `Authorization: OAuth ...`, nunca en la URL.
+
+```
+ Navegador (frontend)          Nuestra API                         Discogs
+ --------------------          -----------                         -------
+ 1. POST /api/discogs/connect ->
+                               pide request token ------------->   GET /oauth/request_token
+                               (firma: consumerSecret&)            (con oauth_callback)
+                               <------ oauth_token + oauth_token_secret
+                               guarda el secreto en memoria
+                               (IMemoryCache, 15 min, clave
+                                discogs:oauth:{oauth_token})
+   <- { authorizeUrl }
+ 2. El navegador va a authorizeUrl -------------------------------> discogs.com/oauth/authorize?oauth_token=...
+                                                                    el usuario pulsa "Authorize" (o "Deny")
+ 3. Discogs redirige el navegador a
+    {App:FrontendUrl}/api/discogs/callback?oauth_token=..&oauth_verifier=..
+    (mismo origen que el frontend -> llega la cookie de sesión)
+    GET /api/discogs/callback ->
+                               comprueba que el oauth_token es de este usuario
+                               4. POST /oauth/access_token ----->  (firma: consumerSecret&requestTokenSecret,
+                                                                    oauth_verifier)
+                               <------ access token + secret (no caducan)
+                               5. GET /oauth/identity ---------->  (firma con el access token)
+                               <------ username
+                               guarda username + tokens CIFRADOS (DiscogsAccounts)
+   <- 302 a {App:FrontendUrl}/profile?discogs=connected
+      (o /profile?discogs=error&reason=denied|expired|invalid|discogs_error|not_configured)
+ 6. Importación: GET users/{username}/collection/... firmado con el access token del usuario.
+```
+
+Detalles de seguridad: el secreto del request token no pasa por el navegador; la entrada de la caché es de un solo uso y se rechaza si la completa otro usuario distinto del que inició el flujo; los tokens nunca aparecen en URLs de redirección ni en logs (solo se anota un código corto de error).
+
+### Endpoints de Discogs (todos requieren sesión)
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/api/discogs/connection` | `{ connected, username, connectedAt }` |
+| POST | `/api/discogs/connect` | 200 `{ authorizeUrl }` a la que enviar al usuario (502/503 si falla Discogs o no está configurado) |
+| GET | `/api/discogs/callback` | La usa Discogs (vía navegador); responde 302 a `/profile?discogs=...` |
+| DELETE | `/api/discogs/connection` | 204. Desvincula; los discos ya importados se conservan |
+| GET | `/api/discogs/import/preview` | Recuentos de lo que se importaría; no guarda nada |
+| POST | `/api/discogs/import` | Importa sin duplicar; idempotente |
+
+El callback es `{App:FrontendUrl}/api/discogs/callback`. En desarrollo el proxy de Vite reenvía `/api` a la API, así el navegador llega con la misma cookie. **El callback debe estar permitido por Discogs**: al crear la aplicación en Discogs no se registra una URL de callback (se envía en cada petición), pero en producción `App:FrontendUrl` debe ser la URL pública real. `GET /api/auth/me` no cambia (`{ email }`): el estado de Discogs se consulta en `/api/discogs/connection`, para no acoplar la autenticación con Discogs.
+
+**Errores de importación:** 409 con `extensions.code = "discogs_not_connected"` si el usuario no ha vinculado su cuenta; 409 con `"discogs_reconnect"` si Discogs rechaza (401) sus credenciales (acceso revocado); 404 si no se encuentra su usuario; 502 si Discogs falla; 503 si falta la configuración de la app.
+
+**Límites:** Discogs permite 60 peticiones/min autenticadas. El backend limita a ~1 petición/segundo (`DiscogsRateLimiter`, compartido por búsqueda y OAuth), reintenta ante 429/5xx respetando `Retry-After` y cachea las búsquedas 1 hora.
 
 **Importación:**
-- `GET /api/discogs/import/preview`: lee toda la colección (cacheada 10 min) y devuelve `{ username, totalInDiscogs, alreadyImported, possibleDuplicates, toImport, sample }`. No escribe en la BD.
-- `POST /api/discogs/import`: importa solo los `toImport` en una transacción y devuelve `{ imported, alreadyImported, skippedAsDuplicates, totalInDiscogs }`. Es idempotente: cada disco importado guarda `DiscogsInstanceId` (índice único), así que repetirlo importa 0.
+- `GET /api/discogs/import/preview`: lee toda la colección del usuario (cacheada 10 min) y devuelve `{ username, totalInDiscogs, alreadyImported, possibleDuplicates, toImport, sample }`. No escribe en la BD.
+- `POST /api/discogs/import`: importa solo los `toImport` en una transacción y devuelve `{ imported, alreadyImported, skippedAsDuplicates, totalInDiscogs }`. Es idempotente: cada disco importado guarda `DiscogsInstanceId` (índice único por usuario), así que repetirlo importa 0.
 - Los discos creados a mano con el mismo título y artista que uno de Discogs se cuentan como `possibleDuplicates` y no se importan. Discogs no informa del estado del ejemplar: se guarda como `Used`.
-- Errores: 404 si el usuario no existe, 502 si Discogs falla o rechaza el token (por ejemplo, colección privada), 503 si no está configurado.
 
 **Volver a MusicBrainz:** `MusicBrainzProvider` sigue en el código sin registrar. En `Program.cs`, cambia `AddDiscogs(...)` por `builder.Services.AddMusicBrainz(builder.Configuration)` (ver `Metadata/MusicBrainzRegistration.cs`; ojo: `AddDiscogs` también registra la importación, que dejaría de estar disponible).
 

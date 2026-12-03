@@ -7,7 +7,7 @@ public static class MetadataEndpoints
 {
     public static IEndpointRouteBuilder MapMetadataEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/metadata").WithTags("Metadata");
+        var group = app.MapGroup("/api/metadata").WithTags("Metadata").RequireAuthorization();
 
         group.MapGet("/search", Search)
             .ProducesProblem(StatusCodes.Status502BadGateway)

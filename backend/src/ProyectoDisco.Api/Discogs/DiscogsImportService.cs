@@ -6,24 +6,25 @@ using ProyectoDisco.Api.Models;
 namespace ProyectoDisco.Api.Discogs;
 
 // Servicio de importación: lee la colección de Discogs, la compara con la BD y (opcionalmente) la guarda.
-public class DiscogsImportService(DiscogsClient client, IMemoryCache cache, AppDbContext db)
+public class DiscogsImportService(
+    DiscogsClient client, DiscogsAccountService accounts, IMemoryCache cache, AppDbContext db)
 {
     // Resultado de comparar Discogs con la BD.
     private sealed record Analysis(
         string Username, int Total, int AlreadyImported, int Duplicates, List<Disc> ToImport);
 
-    public async Task<ImportPreviewResponse> PreviewAsync(CancellationToken ct)
+    public async Task<ImportPreviewResponse> PreviewAsync(string userId, CancellationToken ct)
     {
-        var a = await AnalyzeAsync(ct);
+        var a = await AnalyzeAsync(userId, ct);
         var sample = a.ToImport.Take(5)
             .Select(d => new ImportSampleItem(d.Title, d.Artist, d.Year, d.Format.ToString()))
             .ToList();
         return new ImportPreviewResponse(a.Username, a.Total, a.AlreadyImported, a.Duplicates, a.ToImport.Count, sample);
     }
 
-    public async Task<ImportResultResponse> ImportAsync(CancellationToken ct)
+    public async Task<ImportResultResponse> ImportAsync(string userId, CancellationToken ct)
     {
-        var a = await AnalyzeAsync(ct);
+        var a = await AnalyzeAsync(userId, ct);
 
         if (a.ToImport.Count > 0)
         {
@@ -36,19 +37,23 @@ public class DiscogsImportService(DiscogsClient client, IMemoryCache cache, AppD
         return new ImportResultResponse(a.ToImport.Count, a.AlreadyImported, a.Duplicates, a.Total);
     }
 
-    private async Task<Analysis> AnalyzeAsync(CancellationToken ct)
+    // Se usan las credenciales OAuth del usuario (cuenta vinculada); si no la hay, 409 (DiscogsNotConnectedException).
+    // Además, la comparación con la BD y el dueño de lo importado son por usuario.
+    private async Task<Analysis> AnalyzeAsync(string userId, CancellationToken ct)
     {
-        var username = client.RequireUsername();
-        var items = await GetCollectionAsync(username, ct);
+        var credentials = await accounts.GetCredentialsAsync(userId, ct);
+        var username = credentials.Username;
+        var items = await GetCollectionAsync(userId, credentials, ct);
 
+        // Todas las consultas se limitan a los discos del usuario: no se mezclan colecciones.
         var existingInstanceIds = (await db.Discs.AsNoTracking()
-            .Where(d => d.DiscogsInstanceId != null)
+            .Where(d => d.UserId == userId && d.DiscogsInstanceId != null)
             .Select(d => d.DiscogsInstanceId!.Value)
             .ToListAsync(ct)).ToHashSet();
 
         // Discos creados a mano (sin vínculo): sirven para detectar posibles duplicados por título+artista.
         var manual = (await db.Discs.AsNoTracking()
-            .Where(d => d.DiscogsInstanceId == null)
+            .Where(d => d.UserId == userId && d.DiscogsInstanceId == null)
             .Select(d => new { d.Title, d.Artist })
             .ToListAsync(ct))
             .Select(d => Key(d.Title, d.Artist))
@@ -60,7 +65,16 @@ public class DiscogsImportService(DiscogsClient client, IMemoryCache cache, AppD
         {
             if (existingInstanceIds.Contains(disc.DiscogsInstanceId!.Value)) already++;
             else if (manual.Contains(Key(disc.Title, disc.Artist))) duplicates++;
-            else toImport.Add(disc);
+            else
+            {
+                // Decisión: si la propia colección de Discogs trae dos ítems con el mismo título+artista
+                // pero distinto instance_id, se importan AMBOS. Son dos copias físicas legítimas (Discogs
+                // permite tener varios ejemplares del mismo disco, y por eso el índice único es sobre
+                // DiscogsInstanceId y no sobre título+artista). Los "posibles duplicados" solo se
+                // detectan frente a discos creados a mano, que sí podrían ser el mismo disco.
+                disc.UserId = userId;
+                toImport.Add(disc);
+            }
         }
         return new Analysis(username, items.Count, already, duplicates, toImport);
     }
@@ -71,9 +85,10 @@ public class DiscogsImportService(DiscogsClient client, IMemoryCache cache, AppD
     // Lee todas las páginas y cachea 10 min para que vista previa e importación no repitan las peticiones.
     // Se devuelven copias nuevas de Disc en cada llamada: las entidades cacheadas se añadirían al
     // DbContext, y no queremos compartir objetos con seguimiento entre peticiones.
-    private async Task<List<Disc>> GetCollectionAsync(string username, CancellationToken ct)
+    private async Task<List<Disc>> GetCollectionAsync(string userId, DiscogsUserCredentials credentials, CancellationToken ct)
     {
-        var cacheKey = "discogs:collection:" + username.ToLowerInvariant();
+        // La clave incluye el userId y el usuario de Discogs: la caché no se comparte entre usuarios.
+        var cacheKey = $"discogs:collection:{userId}:{credentials.Username.ToLowerInvariant()}";
         if (!cache.TryGetValue(cacheKey, out List<DiscogsCollectionRelease>? releases) || releases is null)
         {
             releases = [];
@@ -81,7 +96,7 @@ public class DiscogsImportService(DiscogsClient client, IMemoryCache cache, AppD
             int pages;
             do
             {
-                var body = await client.GetCollectionPageAsync(page, ct);
+                var body = await client.GetCollectionPageAsync(credentials, page, ct);
                 releases.AddRange(body.Releases ?? []);
                 pages = body.Pagination?.Pages ?? 1;
                 page++;

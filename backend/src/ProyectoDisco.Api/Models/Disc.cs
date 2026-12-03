@@ -28,6 +28,13 @@ public class Disc
     // Id del ejemplar concreto en TU colección de Discogs: identifica de forma única cada fila
     // importada y permite sincronizar sin duplicar.
     public long? DiscogsInstanceId { get; set; }
+
+    // --- Propietario ---
+    // Clave foránea al usuario dueño del disco. Es nullable solo porque los discos creados antes de
+    // existir las cuentas no tenían dueño; OrphanDiscsClaimer se los asigna al propietario.
+    // Mientras sea NULL, ningún endpoint devuelve ese disco.
+    public string? UserId { get; set; }
+    public AppUser? User { get; set; }
 }
 
 public enum DiscFormat
