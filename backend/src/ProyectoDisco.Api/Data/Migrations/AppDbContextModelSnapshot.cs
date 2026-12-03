@@ -47,6 +47,12 @@ namespace ProyectoDisco.Api.Data.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<long?>("DiscogsInstanceId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("DiscogsReleaseId")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Format")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -55,6 +61,10 @@ namespace ProyectoDisco.Api.Data.Migrations
                     b.Property<string>("Genre")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Label")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("Notes")
                         .HasColumnType("text");
@@ -77,6 +87,10 @@ namespace ProyectoDisco.Api.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("Artist");
+
+                    b.HasIndex("DiscogsInstanceId")
+                        .IsUnique()
+                        .HasFilter("\"DiscogsInstanceId\" IS NOT NULL");
 
                     b.ToTable("Discs");
                 });

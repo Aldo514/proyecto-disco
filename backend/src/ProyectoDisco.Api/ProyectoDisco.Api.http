@@ -6,6 +6,33 @@
 ### Listar todos los discos
 GET {{baseUrl}}/api/discs
 
+### Buscar por título o artista (sin distinguir mayúsculas)
+GET {{baseUrl}}/api/discs?search=miles
+
+### Filtrar por formato, condición y género
+GET {{baseUrl}}/api/discs?format=Vinyl&condition=Used&genre=jazz
+
+### Ordenar (artist, title, year, -year, recent, price) y paginar
+GET {{baseUrl}}/api/discs?sort=-year&page=1&pageSize=10
+
+### Ordenación inválida (400)
+GET {{baseUrl}}/api/discs?sort=foo
+
+### Géneros distintos
+GET {{baseUrl}}/api/discs/genres
+
+### Buscar metadatos en Discogs (autocompletar)
+GET {{baseUrl}}/api/metadata/search?query=kind of blue
+
+### Búsqueda de metadatos demasiado corta (400)
+GET {{baseUrl}}/api/metadata/search?query=a
+
+### Discogs: vista previa de la importación (no guarda nada)
+GET {{baseUrl}}/api/discogs/import/preview
+
+### Discogs: importar la colección (idempotente; requiere Discogs:Token y Discogs:Username en user-secrets)
+POST {{baseUrl}}/api/discogs/import
+
 ### Obtener un disco por id
 GET {{baseUrl}}/api/discs/1
 

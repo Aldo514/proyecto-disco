@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
+using ProyectoDisco.Api.Common;
 using ProyectoDisco.Api.Data;
 using ProyectoDisco.Api.Models;
 
@@ -15,25 +16,105 @@ public static class DiscEndpoints
         var group = app.MapGroup("/api/discs").WithTags("Discs");
 
         group.MapGet("/", GetAll);
+        group.MapGet("/genres", GetGenres);
         group.MapGet("/{id:int}", GetById).WithName("GetDiscById");
-        group.MapPost("/", Create);
-        group.MapPut("/{id:int}", Update);
+        group.MapPost("/", Create).ProducesValidationProblem();
+        group.MapPut("/{id:int}", Update).ProducesValidationProblem();
         group.MapDelete("/{id:int}", Delete);
 
         return app;
     }
 
-    // GET /api/discs
+    private static readonly string[] ValidSorts = ["artist", "title", "year", "-year", "recent", "price"];
+
+    // GET /api/discs?search=&format=&condition=&genre=&sort=&page=&pageSize=
+    // [AsParameters] agrupa los parámetros de la query string en un único record.
     // AsNoTracking: solo leemos, así que EF no necesita vigilar cambios en los objetos (más rápido).
-    private static async Task<Ok<List<DiscResponse>>> GetAll(AppDbContext db)
+    private static async Task<Results<Ok<PagedResponse<DiscResponse>>, ValidationProblem>> GetAll(
+        [AsParameters] DiscListQuery q, AppDbContext db)
     {
-        var discs = await db.Discs
-            .AsNoTracking()
-            .OrderBy(d => d.Artist).ThenBy(d => d.Year)
+        // Validación manual de los parámetros de la query.
+        var errors = new Dictionary<string, string[]>();
+        var sort = (q.Sort ?? "artist").ToLowerInvariant();
+        if (!ValidSorts.Contains(sort))
+            errors["sort"] = [$"Valor no válido. Valores permitidos: {string.Join(", ", ValidSorts)}."];
+        DiscFormat? format = null;
+        if (!string.IsNullOrWhiteSpace(q.Format))
+        {
+            // IsDefined evita que "5" (número fuera del enum) se acepte como válido.
+            if (Enum.TryParse<DiscFormat>(q.Format, ignoreCase: true, out var f) && Enum.IsDefined(f)) format = f;
+            else errors["format"] = [$"Valor no válido. Valores permitidos: {string.Join(", ", Enum.GetNames<DiscFormat>())}."];
+        }
+        DiscCondition? condition = null;
+        if (!string.IsNullOrWhiteSpace(q.Condition))
+        {
+            if (Enum.TryParse<DiscCondition>(q.Condition, ignoreCase: true, out var c) && Enum.IsDefined(c)) condition = c;
+            else errors["condition"] = [$"Valor no válido. Valores permitidos: {string.Join(", ", Enum.GetNames<DiscCondition>())}."];
+        }
+        if (q.Page < 1)
+            errors["page"] = ["Debe ser 1 o mayor."];
+        if (q.PageSize is < 1 or > 100)
+            errors["pageSize"] = ["Debe estar entre 1 y 100."];
+        if (errors.Count > 0)
+            return TypedResults.ValidationProblem(errors);
+
+        // IQueryable: la consulta se va componiendo y no se ejecuta hasta ToListAsync/CountAsync.
+        IQueryable<Disc> query = db.Discs.AsNoTracking();
+
+        if (!string.IsNullOrWhiteSpace(q.Search))
+        {
+            // ILike = LIKE sin distinguir mayúsculas (solo PostgreSQL). Escapamos % y _ con "\"
+            // para que el usuario los busque como texto literal y no como comodines.
+            var escaped = q.Search.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+            var pattern = $"%{escaped}%";
+            query = query.Where(d => EF.Functions.ILike(d.Title, pattern) || EF.Functions.ILike(d.Artist, pattern));
+        }
+        if (format is not null)
+            query = query.Where(d => d.Format == format);
+        if (condition is not null)
+            query = query.Where(d => d.Condition == condition);
+        if (!string.IsNullOrWhiteSpace(q.Genre))
+        {
+            var genre = q.Genre.Trim().ToLower();
+            query = query.Where(d => d.Genre != null && d.Genre.ToLower() == genre);
+        }
+
+        // Id como desempate final para que la paginación sea estable.
+        query = sort switch
+        {
+            "title" => query.OrderBy(d => d.Title).ThenBy(d => d.Id),
+            // "== null" da false/true: ordenar por él primero deja los NULL siempre al final.
+            "year" => query.OrderBy(d => d.Year == null).ThenBy(d => d.Year).ThenBy(d => d.Id),
+            "-year" => query.OrderBy(d => d.Year == null).ThenByDescending(d => d.Year).ThenBy(d => d.Id),
+            "recent" => query.OrderByDescending(d => d.CreatedAt).ThenBy(d => d.Id),
+            "price" => query.OrderBy(d => d.Price == null).ThenBy(d => d.Price).ThenBy(d => d.Id),
+            _ => query.OrderBy(d => d.Artist).ThenBy(d => d.Year).ThenBy(d => d.Id)
+        };
+
+        // Primero contamos el total (con filtros), luego pedimos solo la página: Skip/Take = OFFSET/LIMIT.
+        var totalCount = await query.CountAsync();
+        var items = await query
+            .Skip((q.Page - 1) * q.PageSize)
+            .Take(q.PageSize)
             .Select(d => DiscResponse.FromEntity(d))
             .ToListAsync();
 
-        return TypedResults.Ok(discs);
+        var totalPages = (int)Math.Ceiling(totalCount / (double)q.PageSize);
+        return TypedResults.Ok(new PagedResponse<DiscResponse>(items, q.Page, q.PageSize, totalCount, totalPages));
+    }
+
+    // GET /api/discs/genres: géneros distintos para el desplegable de filtros.
+    private static async Task<Ok<string[]>> GetGenres(AppDbContext db)
+    {
+        var genres = await db.Discs
+            .AsNoTracking()
+            .Where(d => d.Genre != null && d.Genre != "")
+            .Select(d => d.Genre!)
+            .Distinct()
+            .OrderBy(g => g)
+            .ToArrayAsync();
+
+        return TypedResults.Ok(genres);
     }
 
     // GET /api/discs/5
@@ -59,6 +140,7 @@ public static class DiscEndpoints
             Year = request.Year,
             Format = request.Format,
             Genre = request.Genre,
+            Label = request.Label,
             Condition = request.Condition,
             Price = request.Price,
             PurchaseDate = request.PurchaseDate,
@@ -89,6 +171,7 @@ public static class DiscEndpoints
         disc.Year = request.Year;
         disc.Format = request.Format;
         disc.Genre = request.Genre;
+        disc.Label = request.Label;
         disc.Condition = request.Condition;
         disc.Price = request.Price;
         disc.PurchaseDate = request.PurchaseDate;

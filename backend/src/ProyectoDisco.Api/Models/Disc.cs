@@ -11,6 +11,7 @@ public class Disc
     public int? Year { get; set; }
     public DiscFormat Format { get; set; }
     public string? Genre { get; set; }
+    public string? Label { get; set; }
     public DiscCondition Condition { get; set; }
 
     public decimal? Price { get; set; }
@@ -20,6 +21,13 @@ public class Disc
     public string? Notes { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    // --- Vínculo con Discogs (NULL en los discos creados a mano) ---
+    // Id del "release" (la edición del disco) en Discogs. Varios ejemplares pueden compartirlo.
+    public int? DiscogsReleaseId { get; set; }
+    // Id del ejemplar concreto en TU colección de Discogs: identifica de forma única cada fila
+    // importada y permite sincronizar sin duplicar.
+    public long? DiscogsInstanceId { get; set; }
 }
 
 public enum DiscFormat

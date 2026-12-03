@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Mvc;
 using ProyectoDisco.Api.Models;
 
 namespace ProyectoDisco.Api.Discs;
@@ -14,17 +15,32 @@ public record DiscResponse(
     int? Year,
     DiscFormat Format,
     string? Genre,
+    string? Label,
     DiscCondition Condition,
     decimal? Price,
     DateOnly? PurchaseDate,
     string? CoverUrl,
     string? Notes,
-    DateTime CreatedAt)
+    DateTime CreatedAt,
+    int? DiscogsReleaseId)
 {
     public static DiscResponse FromEntity(Disc d) => new(
-        d.Id, d.Title, d.Artist, d.Year, d.Format, d.Genre, d.Condition,
-        d.Price, d.PurchaseDate, d.CoverUrl, d.Notes, d.CreatedAt);
+        d.Id, d.Title, d.Artist, d.Year, d.Format, d.Genre, d.Label, d.Condition,
+        d.Price, d.PurchaseDate, d.CoverUrl, d.Notes, d.CreatedAt, d.DiscogsReleaseId);
 }
+
+// Parámetros de la query string de GET /api/discs. Todos opcionales (con valores por defecto).
+// [FromQuery(Name = ...)] fija el nombre en la URL y en OpenAPI en camelCase (si no, saldría PascalCase).
+public record DiscListQuery(
+    [FromQuery(Name = "search")] string? Search = null,
+    // Format y Condition llegan como texto y se convierten a mano en el endpoint: si el enum se enlaza
+    // directamente, un valor inválido provoca un 500 en vez de un 400.
+    [FromQuery(Name = "format")] string? Format = null,
+    [FromQuery(Name = "condition")] string? Condition = null,
+    [FromQuery(Name = "genre")] string? Genre = null,
+    [FromQuery(Name = "sort")] string? Sort = null,
+    [FromQuery(Name = "page")] int Page = 1,
+    [FromQuery(Name = "pageSize")] int PageSize = 24);
 
 // Se usa tanto para crear (POST) como para modificar (PUT).
 public record DiscRequest(
@@ -33,6 +49,7 @@ public record DiscRequest(
     [Range(1900, 2100)] int? Year,
     DiscFormat Format,
     [MaxLength(100)] string? Genre,
+    [MaxLength(200)] string? Label,
     DiscCondition Condition,
     [Range(0, 99999)] decimal? Price,
     DateOnly? PurchaseDate,
