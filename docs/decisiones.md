@@ -26,6 +26,10 @@ Las decisiones importantes que tienen alternativas que merece la pena explicar l
 
 | Fecha | Decisión | Motivo | Más info |
 |---|---|---|---|
+| 2026-12-03 | Fase 3 (alcance): usuarios + Discogs por usuario con OAuth. La lista de deseos y las estadísticas quedan para después | Decisión del autor: primero lo necesario para compartir la app con amigos | `roadmap.md` |
+| 2026-12-03 | Fase 3: registro **abierto** a cualquiera | Decisión del autor: compartir la app con un enlace. Cada usuario solo ve sus datos; habrá límite de intentos en el login y el registro | — |
+| 2026-12-03 | Fase 3: login con **email y contraseña** (ASP.NET Core Identity con cookie) | Decisión del autor: es lo más completo para aprender y no depende de terceros | — |
+| 2026-12-03 | Las portadas de Discogs también se guardan en la caché de la PWA (500 portadas como máximo; la caché se vacía si se llena el almacenamiento) | Ver la colección importada sin conexión | `frontend/vite.config.ts` |
 | 2026-12-03 | Los discos importados de Discogs entran con estado "Usado" y la fecha en que se añadieron a Discogs | Discogs no da el estado del disco; se puede corregir a mano | — |
 | 2026-12-03 | Importación **sincronizable** sin duplicados: se guarda el `DiscogsInstanceId` (índice único) y se omiten los discos que coinciden por título + artista con uno creado a mano | Se puede repetir la importación para traer solo los discos nuevos | `backend/README.md` |
 | 2026-12-03 | Antes de importar se muestra una vista previa con los recuentos y hay que confirmar | Importar es una acción masiva sobre la base de datos | — |
