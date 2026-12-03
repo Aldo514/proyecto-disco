@@ -1,13 +1,20 @@
 import { Disc3, Plus, Search, SlidersHorizontal, X } from "lucide-react"
 import { useEffect, useState } from "react"
 import { useSearchParams } from "react-router"
-import { DISC_CONDITIONS, DISC_FORMATS } from "@/api/types"
+import { DISC_CONDITIONS, DISC_FORMATS, type DiscStatus } from "@/api/types"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Pagination } from "@/components/ui/pagination"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useDebouncedValue } from "@/lib/use-debounced-value"
 import { cn } from "@/lib/utils"
-import { DEFAULT_FILTERS, SORT_OPTIONS, type DiscFilters, type DiscSort } from "../api/filters"
+import {
+  DEFAULT_FILTERS,
+  defaultSortFor,
+  sortOptionsFor,
+  type DiscFilters,
+  type DiscSort,
+} from "../api/filters"
 import { useDiscs, useGenres } from "../api/queries"
 import { DiscCreateDialog } from "../components/DiscCreateDialog"
 import { DiscCard } from "../components/DiscCard"
@@ -18,18 +25,20 @@ const ALL = "all" // valor centinela: los Select no admiten "" como opción
 
 // --- URL <-> filtros -------------------------------------------------------------------
 // Los filtros viven en la URL (?search=..&format=..): se pueden compartir y Atrás funciona.
-function parseFilters(params: URLSearchParams): DiscFilters {
+function parseFilters(params: URLSearchParams, status: DiscStatus): DiscFilters {
   const format = params.get("format")
   const condition = params.get("condition")
   const sort = params.get("sort")
   const page = Number(params.get("page"))
   return {
     ...DEFAULT_FILTERS,
+    status,
     search: params.get("search") ?? "",
     format: DISC_FORMATS.find((f) => f === format) ?? "",
     condition: DISC_CONDITIONS.find((c) => c === condition) ?? "",
     genre: params.get("genre") ?? "",
-    sort: SORT_OPTIONS.find((o) => o.value === sort)?.value ?? DEFAULT_FILTERS.sort,
+    // "priority" solo es válido en deseos: en la colección se ignora y se usa el orden por defecto.
+    sort: sortOptionsFor(status).find((o) => o.value === sort)?.value ?? defaultSortFor(status),
     page: Number.isInteger(page) && page > 0 ? page : 1,
   }
 }
@@ -41,14 +50,38 @@ function toSearchParams(f: DiscFilters) {
   if (f.format) p.set("format", f.format)
   if (f.condition) p.set("condition", f.condition)
   if (f.genre) p.set("genre", f.genre)
-  if (f.sort !== DEFAULT_FILTERS.sort) p.set("sort", f.sort)
+  if (f.sort !== defaultSortFor(f.status)) p.set("sort", f.sort)
   if (f.page > 1) p.set("page", String(f.page))
   return p
 }
 
-export function DiscListPage() {
+// Textos propios de cada lista (colección / deseos).
+const COPY = {
+  Owned: {
+    title: "Tu colección",
+    unit: ["disco", "discos"],
+    loadError: "No se pudo cargar la colección",
+    emptyTitle: "Tu colección está vacía",
+    emptyText: "Empieza guardando el primer disco.",
+    emptyAction: "Añadir tu primer disco",
+  },
+  Wanted: {
+    title: "Lista de deseos",
+    unit: ["deseo", "deseos"],
+    loadError: "No se pudo cargar la lista de deseos",
+    emptyTitle: "Aún no tienes deseos",
+    emptyText: "Apunta los discos que quieres conseguir.",
+    emptyAction: "Añadir deseo",
+  },
+} as const satisfies Record<DiscStatus, object>
+
+// Una sola página de lista para las dos rutas: "/" (status=Owned) y "/wishlist" (status=Wanted).
+// El estado lo decide la ruta, no la URL de filtros; todo lo demás (filtros, paginación, modal
+// de alta) funciona igual.
+export function DiscListPage({ status = "Owned" }: { status?: DiscStatus }) {
+  const copy = COPY[status]
   const [searchParams, setSearchParams] = useSearchParams()
-  const filters = parseFilters(searchParams)
+  const filters = parseFilters(searchParams, status)
   const [showFilters, setShowFilters] = useState(false)
   // El modal de alta vive en la URL (?new=1): Atrás lo cierra y el botón global de la cabecera
   // puede abrirlo desde cualquier página.
@@ -89,7 +122,7 @@ export function DiscListPage() {
 
   const { data, isPending, isError, error, refetch, isFetching, isPlaceholderData } =
     useDiscs(filters)
-  const { data: genres = [] } = useGenres()
+  const { data: genres = [] } = useGenres(status)
 
   // Al cambiar de página volvemos al inicio.
   useEffect(() => {
@@ -100,7 +133,7 @@ export function DiscListPage() {
     !!(filters.search || filters.format || filters.condition || filters.genre) || searchText !== ""
 
   // Orden distinto del predeterminado: también cuenta como filtro activo.
-  const sortChanged = filters.sort !== DEFAULT_FILTERS.sort
+  const sortChanged = filters.sort !== defaultSortFor(status)
   // Número de filtros activos (para el indicador del botón "Filtros" en móvil).
   const activeFilterCount =
     [filters.search || searchText, filters.format, filters.condition, filters.genre].filter(Boolean)
@@ -108,7 +141,7 @@ export function DiscListPage() {
 
   function clearFilters() {
     setSearchText("")
-    setSearchParams(toSearchParams(DEFAULT_FILTERS))
+    setSearchParams(toSearchParams({ ...DEFAULT_FILTERS, status, sort: defaultSortFor(status) }))
   }
 
   const totalCount = data?.totalCount ?? 0
@@ -118,13 +151,13 @@ export function DiscListPage() {
     <section className="space-y-5">
       <div className="flex items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Tu colección</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{copy.title}</h1>
           <p className="text-sm text-muted-foreground" aria-live="polite">
-            {data ? `${totalCount} ${totalCount === 1 ? "disco" : "discos"}` : "\u00A0"}
+            {data ? `${totalCount} ${totalCount === 1 ? copy.unit[0] : copy.unit[1]}` : "\u00A0"}
           </p>
         </div>
       </div>
-      <DiscCreateDialog open={createOpen} onOpenChange={setCreateOpen} />
+      <DiscCreateDialog defaultStatus={status} open={createOpen} onOpenChange={setCreateOpen} />
 
       {/* Barra de herramientas */}
       <div className="space-y-3">
@@ -136,7 +169,7 @@ export function DiscListPage() {
             />
             <Input
               type="search"
-              aria-label="Buscar discos"
+              aria-label={`Buscar ${copy.unit[1]}`}
               placeholder="Buscar por título o artista"
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
@@ -203,7 +236,7 @@ export function DiscListPage() {
             label="Ordenar por"
             value={filters.sort}
             onChange={(v) => update({ sort: v as DiscSort })}
-            options={SORT_OPTIONS}
+            options={sortOptionsFor(status)}
           />
           {/* Solo se muestra si hay algo que limpiar. */}
           {(hasActiveFilters || sortChanged) && (
@@ -217,10 +250,10 @@ export function DiscListPage() {
 
       {/* Contenido según estado */}
       {isPending ? (
-        <GridSkeleton />
+        <GridSkeleton label={`Cargando ${copy.unit[1]}`} />
       ) : isError ? (
         <div role="alert" className="rounded-xl border border-dashed py-14 text-center">
-          <p className="font-medium">No se pudo cargar la colección</p>
+          <p className="font-medium">{copy.loadError}</p>
           <p className="mt-1 text-sm text-muted-foreground">{error.message}</p>
           <Button className="mt-4" variant="outline" onClick={() => refetch()}>
             Reintentar
@@ -237,10 +270,10 @@ export function DiscListPage() {
             </Button>
           </EmptyState>
         ) : (
-          <EmptyState title="Tu colección está vacía" text="Empieza guardando el primer disco.">
+          <EmptyState title={copy.emptyTitle} text={copy.emptyText}>
             <Button onClick={() => setCreateOpen(true)}>
               <Plus />
-              Añadir tu primer disco
+              {copy.emptyAction}
             </Button>
           </EmptyState>
         )
@@ -260,39 +293,23 @@ export function DiscListPage() {
             ))}
           </ul>
 
-          {totalPages > 1 && (
-            <nav aria-label="Paginación" className="flex items-center justify-center gap-4 pt-2">
-              <Button
-                variant="outline"
-                disabled={filters.page <= 1}
-                onClick={() => update({ page: filters.page - 1 })}
-              >
-                Anterior
-              </Button>
-              <span className="text-sm text-muted-foreground">
-                Página {filters.page} de {totalPages}
-              </span>
-              <Button
-                variant="outline"
-                disabled={filters.page >= totalPages}
-                onClick={() => update({ page: filters.page + 1 })}
-              >
-                Siguiente
-              </Button>
-            </nav>
-          )}
+          <Pagination
+            page={filters.page}
+            totalPages={totalPages}
+            onPageChange={(page) => update({ page })}
+          />
         </>
       )}
     </section>
   )
 }
 
-function GridSkeleton() {
+function GridSkeleton({ label }: { label: string }) {
   return (
     <div
       className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
       aria-busy="true"
-      aria-label="Cargando discos"
+      aria-label={label}
     >
       {Array.from({ length: 12 }, (_, i) => (
         <div key={i} className="space-y-2">
@@ -322,4 +339,9 @@ function EmptyState({
       {children}
     </div>
   )
+}
+
+// Página de la ruta /wishlist. Vive aquí (y no en su propio archivo) para compartir el chunk con la lista.
+export function WishlistPage() {
+  return <DiscListPage status="Wanted" />
 }

@@ -70,6 +70,25 @@ public class DiscogsClient
             throw new DiscogsReconnectRequiredException();
         }
     }
+
+    // (b2) Lista de deseos (wantlist) del usuario: mismo patrón y misma firma OAuth que la colección.
+    public async Task<DiscogsWantsResponse> GetWantsPageAsync(
+        DiscogsUserCredentials credentials, int page, CancellationToken ct)
+    {
+        if (!_options.HasAppCredentials) throw new DiscogsNotConfiguredException();
+        try
+        {
+            return await GetAsync<DiscogsWantsResponse>(
+                $"users/{Uri.EscapeDataString(credentials.Username)}/wants?per_page=100&page={page}",
+                DiscogsOAuthHeader.Create(_options.ConsumerKey!, _options.ConsumerSecret!,
+                    token: credentials.AccessToken, tokenSecret: credentials.AccessTokenSecret),
+                ct);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            throw new DiscogsReconnectRequiredException();
+        }
+    }
 }
 
 // --- Modelos para deserializar el JSON de Discogs (solo los campos que usamos) ---
@@ -91,6 +110,17 @@ public sealed record DiscogsSearchResult(
 public sealed record DiscogsCollectionResponse(
     [property: JsonPropertyName("pagination")] DiscogsPagination? Pagination,
     [property: JsonPropertyName("releases")] List<DiscogsCollectionRelease>? Releases);
+
+// La wantlist devuelve "wants" (en vez de "releases"). Cada item trae el id del release y su basic_information
+// (mismo formato que en la colección); rating y notes no los usamos.
+public sealed record DiscogsWantsResponse(
+    [property: JsonPropertyName("pagination")] DiscogsPagination? Pagination,
+    [property: JsonPropertyName("wants")] List<DiscogsWant>? Wants);
+
+public sealed record DiscogsWant(
+    [property: JsonPropertyName("id")] int Id,
+    [property: JsonPropertyName("date_added")] DateTimeOffset? DateAdded,
+    [property: JsonPropertyName("basic_information")] DiscogsBasicInformation? BasicInformation);
 
 public sealed record DiscogsPagination(
     [property: JsonPropertyName("pages")] int Pages);

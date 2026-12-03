@@ -22,11 +22,13 @@ public record DiscResponse(
     string? CoverUrl,
     string? Notes,
     DateTime CreatedAt,
-    int? DiscogsReleaseId)
+    int? DiscogsReleaseId,
+    DiscStatus Status,
+    WishPriority? Priority)
 {
     public static DiscResponse FromEntity(Disc d) => new(
         d.Id, d.Title, d.Artist, d.Year, d.Format, d.Genre, d.Label, d.Condition,
-        d.Price, d.PurchaseDate, d.CoverUrl, d.Notes, d.CreatedAt, d.DiscogsReleaseId);
+        d.Price, d.PurchaseDate, d.CoverUrl, d.Notes, d.CreatedAt, d.DiscogsReleaseId, d.Status, d.Priority);
 }
 
 // Parámetros de la query string de GET /api/discs. Todos opcionales (con valores por defecto).
@@ -38,6 +40,8 @@ public record DiscListQuery(
     [FromQuery(Name = "format")] string? Format = null,
     [FromQuery(Name = "condition")] string? Condition = null,
     [FromQuery(Name = "genre")] string? Genre = null,
+    // Owned (por defecto) o Wanted. También se parsea a mano para devolver 400 si no es válido.
+    [FromQuery(Name = "status")] string? Status = null,
     [FromQuery(Name = "sort")] string? Sort = null,
     [FromQuery(Name = "page")] int Page = 1,
     [FromQuery(Name = "pageSize")] int PageSize = 24);
@@ -54,4 +58,14 @@ public record DiscRequest(
     [Range(0, 99999)] decimal? Price,
     DateOnly? PurchaseDate,
     [MaxLength(500), Url] string? CoverUrl,
-    string? Notes);
+    string? Notes,
+    // Opcionales. Status: si falta, en POST es Owned y en PUT se conserva el actual.
+    // Priority solo se guarda si el disco queda como Wanted; en Owned se ignora (se pone a NULL).
+    DiscStatus? Status = null,
+    WishPriority? Priority = null);
+
+// Cuerpo (opcional) de POST /api/discs/{id}/acquire: datos de la compra de un disco de la lista de deseos.
+public record AcquireRequest(
+    [Range(0, 99999)] decimal? Price = null,
+    DateOnly? PurchaseDate = null,
+    DiscCondition? Condition = null);

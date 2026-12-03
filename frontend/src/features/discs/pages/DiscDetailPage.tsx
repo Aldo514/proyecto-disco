@@ -1,4 +1,4 @@
-import { ExternalLink, Pencil, Trash2 } from "lucide-react"
+import { ArrowLeft, ExternalLink, Pencil, Trash2 } from "lucide-react"
 import { Link, useNavigate, useParams } from "react-router"
 import { toast } from "sonner"
 import { ApiError, errorMessage } from "@/api/errors"
@@ -17,8 +17,10 @@ import { Button, buttonVariants } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useDeleteDisc } from "../api/mutations"
 import { useDisc } from "../api/queries"
+import { AcquireButton } from "../components/AcquireDialog"
 import { DiscCover } from "../components/DiscCover"
-import { conditionLabels, formatDate, formatLabels, formatPrice } from "../labels"
+import { PriorityBadge } from "../components/PriorityBadge"
+import { conditionLabels, formatDate, formatLabels, formatPrice, statusLabels } from "../labels"
 
 export function DiscDetailPage() {
   const id = Number(useParams().id)
@@ -58,7 +60,12 @@ export function DiscDetailPage() {
     )
   }
 
+  const wanted = disc.status === "Wanted"
+  // "Volver" lleva a la lista a la que pertenece el disco.
+  const backTo = wanted ? "/wishlist" : "/"
+
   const facts: [string, string | number | null | undefined][] = [
+    ["Lista", statusLabels[disc.status]],
     ["Año", disc.year],
     ["Formato", formatLabels[disc.format]],
     ["Estado", conditionLabels[disc.condition]],
@@ -72,13 +79,21 @@ export function DiscDetailPage() {
     try {
       await deleteDisc.mutateAsync(id)
       toast.success("Disco borrado")
-      navigate("/")
+      navigate(backTo)
     } catch (err) {
       toast.error(errorMessage(err))
     }
   }
 
   return (
+    <div className="space-y-4">
+      <Link
+        to={backTo}
+        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+      >
+        <ArrowLeft className="size-4" aria-hidden />
+        {wanted ? "Lista de deseos" : "Colección"}
+      </Link>
     <article className="grid gap-6 md:grid-cols-[320px_1fr] md:gap-10">
       <DiscCover
         coverUrl={disc.coverUrl}
@@ -89,6 +104,7 @@ export function DiscDetailPage() {
       <div>
         <h1 className="text-3xl font-semibold tracking-tight">{disc.title}</h1>
         <p className="mt-1 text-lg text-muted-foreground">{disc.artist}</p>
+        {wanted && disc.priority && <PriorityBadge priority={disc.priority} className="mt-3" />}
 
         <dl className="mt-6 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
           {facts.map(
@@ -121,7 +137,8 @@ export function DiscDetailPage() {
           </a>
         )}
 
-        <div className="mt-8 flex gap-2">
+        <div className="mt-8 flex flex-wrap gap-2">
+          {wanted && <AcquireButton disc={disc} size="default" />}
           <Link to={`/discs/${id}/edit`} className={buttonVariants()}>
             <Pencil />
             Editar
@@ -135,7 +152,7 @@ export function DiscDetailPage() {
               <AlertDialogHeader>
                 <AlertDialogTitle>¿Borrar este disco?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Se eliminará «{disc.title}» de {disc.artist} de tu colección. Esta acción no se puede deshacer.
+                  Se eliminará «{disc.title}» de {disc.artist} de tu {wanted ? "lista de deseos" : "colección"}. Esta acción no se puede deshacer.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -153,5 +170,6 @@ export function DiscDetailPage() {
         </div>
       </div>
     </article>
+    </div>
   )
 }

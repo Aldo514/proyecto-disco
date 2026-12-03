@@ -52,6 +52,18 @@ export const router = createBrowserRouter([
             }),
           },
           {
+            path: "wishlist",
+            lazy: async () => ({
+              Component: (await import("@/features/discs/pages/DiscListPage")).WishlistPage,
+            }),
+          },
+          {
+            path: "stats",
+            lazy: async () => ({
+              Component: (await import("@/features/stats/pages/StatsPage")).StatsPage,
+            }),
+          },
+          {
             path: "discs/new",
             // Enlaces antiguos: el alta ahora es un modal sobre la lista (/?new=1).
             element: <Navigate to="/?new=1" replace />,

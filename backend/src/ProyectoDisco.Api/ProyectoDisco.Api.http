@@ -106,3 +106,51 @@ Content-Type: application/json
   "artist": "Nadie",
   "year": 1500
 }
+
+### --- Lista de deseos ---
+
+### Añadir un deseo (status Wanted + prioridad High|Medium|Low)
+POST {{baseUrl}}/api/discs
+Content-Type: application/json
+
+{
+  "title": "Blue Train",
+  "artist": "John Coltrane",
+  "year": 1958,
+  "format": "Vinyl",
+  "genre": "Jazz",
+  "condition": "New",
+  "status": "Wanted",
+  "priority": "High"
+}
+
+### Listar los deseos (sin status se listan solo los Owned)
+GET {{baseUrl}}/api/discs?status=Wanted
+
+### Deseos por prioridad (High primero); solo con status=Wanted
+GET {{baseUrl}}/api/discs?status=Wanted&sort=priority
+
+### Status inválido (400)
+GET {{baseUrl}}/api/discs?status=foo
+
+### Géneros de la lista de deseos
+GET {{baseUrl}}/api/discs/genres?status=Wanted
+
+### Marcar un deseo como comprado (cuerpo opcional; 409 si ya es Owned, 404 si no existe)
+POST {{baseUrl}}/api/discs/1/acquire
+Content-Type: application/json
+
+{
+  "price": 22.90,
+  "purchaseDate": "2026-12-01",
+  "condition": "New"
+}
+
+### Discogs: vista previa de la wantlist (409 discogs_not_connected si no hay cuenta vinculada)
+GET {{baseUrl}}/api/discogs/wantlist/preview
+
+### Discogs: importar la wantlist como deseos (idempotente)
+POST {{baseUrl}}/api/discogs/wantlist/import
+
+### --- Estadísticas ---
+GET {{baseUrl}}/api/stats

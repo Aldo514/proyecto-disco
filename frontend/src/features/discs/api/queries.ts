@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { api } from "@/api/client"
 import { ApiError, toApiError } from "@/api/errors"
+import type { DiscStatus } from "@/api/types"
 import type { DiscFilters } from "./filters"
 import { discKeys } from "./keys"
 
@@ -18,6 +19,7 @@ export function useDiscs(filters: DiscFilters) {
             format: filters.format || undefined,
             condition: filters.condition || undefined,
             genre: filters.genre || undefined,
+            status: filters.status,
             sort: filters.sort,
             page: filters.page,
             pageSize: filters.pageSize,
@@ -49,11 +51,15 @@ export function useDisc(id: number) {
   })
 }
 
-export function useGenres() {
+// Géneros de una lista (colección o deseos): alimentan el filtro y las sugerencias del formulario.
+export function useGenres(status: DiscStatus = "Owned") {
   return useQuery({
-    queryKey: discKeys.genres(),
+    queryKey: discKeys.genres(status),
     queryFn: async ({ signal }) => {
-      const { data, error, response } = await api.GET("/api/discs/genres", { signal })
+      const { data, error, response } = await api.GET("/api/discs/genres", {
+        params: { query: { status } },
+        signal,
+      })
       if (!data) throw toApiError(error, response, "No se pudieron cargar los géneros")
       return data
     },

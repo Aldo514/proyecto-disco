@@ -37,10 +37,50 @@ public static class DiscogsEndpoints
             .ProducesProblem(StatusCodes.Status502BadGateway)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
+        // Lista de deseos de Discogs: mismo patrón y mismos errores que la colección.
+        group.MapGet("/wantlist/preview", WantlistPreview)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status502BadGateway)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+        group.MapPost("/wantlist/import", WantlistImport)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status502BadGateway)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
         return app;
     }
 
-    // GET /api/discogs/connection: ¿tiene el usuario una cuenta de Discogs vinculada?
+    // GET /api/discogs/wantlist/preview: qué deseos se importarían, sin guardar nada.
+    private static async Task<Results<Ok<WantlistPreviewResponse>, ProblemHttpResult>> WantlistPreview(
+        DiscogsImportService service, ClaimsPrincipal user, ILogger<DiscogsImportService> logger, CancellationToken ct)
+    {
+        try
+        {
+            return TypedResults.Ok(await service.WantlistPreviewAsync(user.GetUserId(), ct));
+        }
+        catch (Exception ex) when (DiscogsErrors.IsHandled(ex, ct))
+        {
+            return DiscogsErrors.ToProblem(ex, true, logger, ct)!;
+        }
+    }
+
+    // POST /api/discogs/wantlist/import: crea los deseos nuevos (Wanted, prioridad Medium). Idempotente.
+    private static async Task<Results<Ok<WantlistImportResultResponse>, ProblemHttpResult>> WantlistImport(
+        DiscogsImportService service, ClaimsPrincipal user, ILogger<DiscogsImportService> logger, CancellationToken ct)
+    {
+        try
+        {
+            return TypedResults.Ok(await service.WantlistImportAsync(user.GetUserId(), ct));
+        }
+        catch (Exception ex) when (DiscogsErrors.IsHandled(ex, ct))
+        {
+            return DiscogsErrors.ToProblem(ex, true, logger, ct)!;
+        }
+    }
+
+    // GET /api/discogs/connection:¿tiene el usuario una cuenta de Discogs vinculada?
     private static async Task<Ok<DiscogsConnectionResponse>> GetConnection(
         DiscogsAccountService accounts, ClaimsPrincipal user, CancellationToken ct)
     {

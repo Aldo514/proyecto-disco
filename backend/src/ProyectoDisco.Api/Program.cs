@@ -9,6 +9,7 @@ using ProyectoDisco.Api.Models;
 using ProyectoDisco.Api.Discogs;
 using ProyectoDisco.Api.Discs;
 using ProyectoDisco.Api.Metadata;
+using ProyectoDisco.Api.Stats;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -166,5 +167,6 @@ if (app.Environment.IsDevelopment())
 app.MapDiscEndpoints();
 app.MapMetadataEndpoints();
 app.MapDiscogsEndpoints();
+app.MapStatsEndpoints();
 
 app.Run();

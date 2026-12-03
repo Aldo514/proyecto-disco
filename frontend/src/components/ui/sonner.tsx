@@ -11,6 +11,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
     <Sonner
       theme={theme as ToasterProps["theme"]}
       className="toaster group"
+      // En móvil sale a pantalla completa por abajo: se sube para no tapar la barra de navegación inferior.
+      mobileOffset={{ bottom: 76 }}
       icons={{
         success: (
           <CircleCheckIcon className="size-4" />

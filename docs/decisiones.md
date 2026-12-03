@@ -18,7 +18,8 @@ Las decisiones importantes que tienen alternativas que merece la pena explicar l
   - ✅ Backend: CRUD de discos con búsqueda, filtros y paginación; autocompletar e importación desde Discogs.
   - ✅ Frontend: React con lista, detalle, formulario y autocompletar. Es una PWA instalable.
   - ✅ Usuarios: registro, login y perfil; cada usuario ve solo sus discos y puede vincular su cuenta de Discogs (OAuth).
-  - ⏳ Siguiente: lista de deseos y estadísticas; después, tests, CI y despliegue (fase 4).
+  - ✅ Lista de deseos (con importación de la *wantlist* de Discogs) y estadísticas.
+  - ⏳ Siguiente: pruebas de uso del autor; después, fase 4 (tests, CI y despliegue gratuito).
 - **Repositorio:** https://github.com/Aldo514/proyecto-disco
 
 ---
@@ -27,6 +28,20 @@ Las decisiones importantes que tienen alternativas que merece la pena explicar l
 
 | Fecha | Decisión | Motivo | Más info |
 |---|---|---|---|
+| 2026-12-03 | Paginación **numérica** en la colección y en los deseos: primera y última página, la actual con sus vecinas y "…" en los huecos (`1 2 3 … 12`), con botones Anterior/Siguiente | Decisión del autor: saltar directamente a una página | — |
+| 2026-12-03 | Se quita el gráfico de compras de los últimos 24 meses; se mantiene el resumen de compras por año | Decisión del autor: no aportaba información útil | — |
+| 2026-12-03 | En los deseos, el formulario oculta el precio y la fecha de compra: se piden al pulsar "¡Lo compré!" | Un deseo todavía no se ha comprado | — |
+| 2026-12-03 | Navegación entre Colección, Deseos y Estadísticas: enlaces en la cabecera en escritorio y **barra inferior fija** en móvil | En móvil no caben en la cabecera; la barra inferior es el patrón habitual de las apps | `AppLayout.tsx` |
+| 2026-12-03 | Las estadísticas también se guardan en la caché de la PWA (`api-stats`, NetworkFirst) y se borran al cerrar sesión | Consultarlas sin conexión, igual que la colección | `frontend/vite.config.ts` |
+| 2026-12-03 | Las estadísticas se calculan en la BD (`GroupBy` traducido a SQL). En memoria solo se agrupa "Otros" y se rellenan los meses sin compras | No cargar toda la colección para contar | `Stats/StatsEndpoints.cs` |
+| 2026-12-03 | Al importar la colección de Discogs, un disco que ya estaba en la lista de deseos **pasa a la colección** en vez de duplicarse. Al importar la *wantlist* se omiten los discos que ya tienes (en la colección o en deseos) | Sin duplicados y reflejando que el deseo se cumplió | `backend/README.md` |
+| 2026-12-03 | El listado devuelve por defecto solo la colección (`status=Owned`); los deseos se piden con `status=Wanted` | Que la colección no mezcle los deseos | — |
+| 2026-12-03 | Gráficos con **shadcn charts** (componente `Chart`, basado en Recharts) | Decisión del autor: mismo estilo que el resto de la app, colores del tema claro/oscuro y tooltips | — |
+| 2026-12-03 | Estadísticas: resumen en cifras, reparto por género, formato y década, compras y gasto por año y artistas más repetidos | Decisión del autor | — |
+| 2026-12-03 | Lista de deseos con **prioridad** (alta, media o baja) e **importación de la *wantlist* de Discogs** con la cuenta vinculada | Decisión del autor | — |
+| 2026-12-03 | La lista de deseos es un **estado del disco** (`Owned` o `Wanted`), no una tabla aparte. "¡Lo compré!" pasa el disco a la colección | Decisión del autor: reutiliza el formulario, el autocompletar y los filtros sin duplicar código | — |
+| 2026-12-03 | Despliegue de prueba **solo con servicios gratuitos**, aunque sea más lento (por ejemplo, la API tarda en despertar). Se elegirá el hosting más adelante | Decisión del autor: es un proyecto personal y de entretenimiento | — |
+| 2026-12-03 | Antes de desplegar se termina la fase 3 (lista de deseos y estadísticas). Mientras tanto, el autor prueba la experiencia de usuario con una cuenta de prueba | Decisión del autor | `roadmap.md` |
 | 2026-12-03 | "Añadir disco" abre un **modal** amplio sobre la colección (estado en la URL: `/?new=1`) en vez de ir a otra página. La edición sigue siendo una página | Decisión del autor: no perder de vista la colección al registrar un disco. Al estar en la URL, el botón Atrás cierra el modal | — |
 | 2026-12-03 | Vincular Discogs e importar la colección solo se hace desde el **perfil** | Decisión del autor: es opcional y no debe ocupar espacio en la pantalla principal | — |
 | 2026-12-03 | Sin conexión, la app recuerda el último usuario (`pd.lastUser` en `localStorage`) para seguir mostrando la colección guardada en caché. Se borra al cerrar sesión o al recibir un 401 | Sin conexión no se puede comprobar la sesión; sin esto, la PWA mandaría a `/login` y no se vería nada | `frontend/README.md` |

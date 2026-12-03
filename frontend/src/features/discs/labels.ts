@@ -1,4 +1,4 @@
-import type { DiscCondition, DiscFormat } from "@/api/types"
+import type { DiscCondition, DiscFormat, DiscStatus, WishPriority } from "@/api/types"
 
 // Etiquetas en español para los valores (en inglés) que usa la API.
 export const formatLabels: Record<DiscFormat, string> = {
@@ -12,6 +12,17 @@ export const formatLabels: Record<DiscFormat, string> = {
 export const conditionLabels: Record<DiscCondition, string> = {
   New: "Nuevo",
   Used: "Usado",
+}
+
+export const statusLabels: Record<DiscStatus, string> = {
+  Owned: "Colección",
+  Wanted: "Lista de deseos",
+}
+
+export const priorityLabels: Record<WishPriority, string> = {
+  High: "Alta",
+  Medium: "Media",
+  Low: "Baja",
 }
 
 const eur = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" })

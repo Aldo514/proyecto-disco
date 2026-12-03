@@ -6,14 +6,22 @@ import { useNavigate } from "react-router"
 import { toast } from "sonner"
 import { z } from "zod"
 import { ApiError, errorMessage } from "@/api/errors"
-import { DISC_CONDITIONS, DISC_FORMATS, type Disc, type DiscRequest } from "@/api/types"
+import {
+  DISC_CONDITIONS,
+  DISC_FORMATS,
+  DISC_STATUSES,
+  WISH_PRIORITIES,
+  type Disc,
+  type DiscRequest,
+  type DiscStatus,
+} from "@/api/types"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { MetadataSearch } from "@/features/metadata/MetadataSearch"
 import { useGenres } from "../api/queries"
-import { conditionLabels, formatLabels } from "../labels"
+import { conditionLabels, formatLabels, priorityLabels, statusLabels } from "../labels"
 import { DiscCover } from "./DiscCover"
 import { FilterSelect } from "./FilterSelect"
 
@@ -31,6 +39,9 @@ const formSchema = z.object({
   ),
   format: z.enum(DISC_FORMATS),
   condition: z.enum(DISC_CONDITIONS),
+  // "¿Dónde va?": colección (Owned) o lista de deseos (Wanted). La prioridad solo se envía en deseos.
+  status: z.enum(DISC_STATUSES),
+  priority: z.enum(WISH_PRIORITIES),
   genre: z.string().max(100, "Máximo 100 caracteres"),
   label: z.string().max(200, "Máximo 200 caracteres"),
   price: z.string().refine(
@@ -50,6 +61,7 @@ type FormValues = z.infer<typeof formSchema>
 const emptyToNull = (v: string) => (isBlank(v) ? null : v.trim())
 
 function toRequest(v: FormValues): DiscRequest {
+  const wanted = v.status === "Wanted"
   return {
     title: v.title.trim(),
     artist: v.artist.trim(),
@@ -58,20 +70,26 @@ function toRequest(v: FormValues): DiscRequest {
     condition: v.condition,
     genre: emptyToNull(v.genre),
     label: emptyToNull(v.label),
-    price: isBlank(v.price) ? null : Number(v.price.replace(",", ".")),
-    purchaseDate: emptyToNull(v.purchaseDate),
+    // Un deseo aún no se ha comprado: precio y fecha no tienen sentido y se envían vacíos
+    // (se piden después, en el diálogo "¡Lo compré!").
+    price: wanted || isBlank(v.price) ? null : Number(v.price.replace(",", ".")),
+    purchaseDate: wanted ? null : emptyToNull(v.purchaseDate),
+    status: v.status,
+    priority: wanted ? v.priority : null,
     coverUrl: emptyToNull(v.coverUrl),
     notes: emptyToNull(v.notes),
   }
 }
 
-function toFormValues(disc?: Disc): FormValues {
+function toFormValues(disc: Disc | undefined, defaultStatus: DiscStatus): FormValues {
   return {
     title: disc?.title ?? "",
     artist: disc?.artist ?? "",
     year: disc?.year != null ? String(disc.year) : "",
     format: disc?.format ?? "Vinyl",
     condition: disc?.condition ?? "Used",
+    status: disc?.status ?? defaultStatus,
+    priority: disc?.priority ?? "Medium",
     genre: disc?.genre ?? "",
     label: disc?.label ?? "",
     price: disc?.price != null ? String(disc.price) : "",
@@ -86,6 +104,8 @@ const fieldNames = Object.keys(formSchema.shape) as (keyof FormValues)[]
 interface DiscFormProps {
   /** Si se pasa, el formulario edita ese disco; si no, crea uno nuevo. */
   disc?: Disc
+  /** Al crear: dónde se preselecciona el disco (colección por defecto, deseos desde /wishlist). */
+  defaultStatus?: DiscStatus
   /** Envía los datos al backend (la página decide toast y navegación). Lanza ApiError si falla. */
   onSubmit: (body: DiscRequest) => Promise<void>
   /**
@@ -102,7 +122,7 @@ interface DiscFormProps {
   onDirtyChange?: (dirty: boolean) => void
 }
 
-export function DiscForm({ disc, onSubmit, onCancel, formId, onDirtyChange }: DiscFormProps) {
+export function DiscForm({ disc, defaultStatus = "Owned", onSubmit, onCancel, formId, onDirtyChange }: DiscFormProps) {
   const navigate = useNavigate()
   const { data: genres = [] } = useGenres()
   // En crear el buscador siempre está visible; en editar se muestra con un botón.
@@ -117,7 +137,7 @@ export function DiscForm({ disc, onSubmit, onCancel, formId, onDirtyChange }: Di
     formState: { errors, isSubmitting, isDirty },
   } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
-    defaultValues: toFormValues(disc),
+    defaultValues: toFormValues(disc, defaultStatus),
   })
 
   // Avisamos al padre del estado "dirty" (el modal lo usa para pedir confirmación al cerrar).
@@ -125,7 +145,11 @@ export function DiscForm({ disc, onSubmit, onCancel, formId, onDirtyChange }: Di
     onDirtyChange?.(isDirty)
   }, [isDirty, onDirtyChange])
 
-  const [title, artist, coverUrl] = useWatch({ control, name: ["title", "artist", "coverUrl"] })
+  const [title, artist, coverUrl, status] = useWatch({
+    control,
+    name: ["title", "artist", "coverUrl", "status"],
+  })
+  const wanted = status === "Wanted"
 
   async function submit(values: FormValues) {
     try {
@@ -191,6 +215,40 @@ export function DiscForm({ disc, onSubmit, onCancel, formId, onDirtyChange }: Di
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
+          <div className={wanted ? "" : "sm:col-span-2"}>
+            <Controller
+              control={control}
+              name="status"
+              render={({ field }) => (
+                <FilterSelect
+                  id="status"
+                  label="¿Dónde va?"
+                  value={field.value}
+                  onChange={field.onChange}
+                  options={DISC_STATUSES.map((s) => ({ value: s, label: statusLabels[s] }))}
+                  labelClassName="text-sm text-foreground"
+                />
+              )}
+            />
+          </div>
+          {wanted && (
+            <div>
+              <Controller
+                control={control}
+                name="priority"
+                render={({ field }) => (
+                  <FilterSelect
+                    id="priority"
+                    label="Prioridad"
+                    value={field.value}
+                    onChange={field.onChange}
+                    options={WISH_PRIORITIES.map((p) => ({ value: p, label: priorityLabels[p] }))}
+                    labelClassName="text-sm text-foreground"
+                  />
+                )}
+              />
+            </div>
+          )}
           <div className="sm:col-span-2">
             <Label htmlFor="title">Título *</Label>
             <Input id="title" className="mt-1.5" {...register("title")} {...invalid("title")} />
@@ -254,16 +312,21 @@ export function DiscForm({ disc, onSubmit, onCancel, formId, onDirtyChange }: Di
               )}
             />
           </div>
-          <div>
-            <Label htmlFor="price">Precio (EUR)</Label>
-            <Input id="price" inputMode="decimal" className="mt-1.5" {...register("price")} {...invalid("price")} />
-            {err("price")}
-          </div>
-          <div>
-            <Label htmlFor="purchaseDate">Fecha de compra</Label>
-            <Input id="purchaseDate" type="date" className="mt-1.5" {...register("purchaseDate")} {...invalid("purchaseDate")} />
-            {err("purchaseDate")}
-          </div>
+          {/* Precio y fecha de compra solo existen para discos que ya tienes. */}
+          {!wanted && (
+            <>
+              <div>
+                <Label htmlFor="price">Precio (EUR)</Label>
+                <Input id="price" inputMode="decimal" className="mt-1.5" {...register("price")} {...invalid("price")} />
+                {err("price")}
+              </div>
+              <div>
+                <Label htmlFor="purchaseDate">Fecha de compra</Label>
+                <Input id="purchaseDate" type="date" className="mt-1.5" {...register("purchaseDate")} {...invalid("purchaseDate")} />
+                {err("purchaseDate")}
+              </div>
+            </>
+          )}
           <div className="sm:col-span-2">
             <Label htmlFor="coverUrl">URL de la portada</Label>
             <Input id="coverUrl" type="url" inputMode="url" className="mt-1.5" {...register("coverUrl")} {...invalid("coverUrl")} />
