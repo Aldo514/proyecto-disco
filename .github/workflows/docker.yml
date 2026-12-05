@@ -73,8 +73,14 @@ jobs:
 
       - name: Levantar docker compose
         working-directory: deploy
-        # --pull never: no intentar descargar la imagen (aun no existe en el registro; usa la local).
-        run: docker compose up -d --pull never
+        # Solo la imagen de la app debe ser la local (tag "ci", aun no existe en el registro); la de
+        # PostgreSQL hay que descargarla de Docker Hub. Por eso: primero "pull db" (descarga solo esa) y
+        # luego "up --pull never", que garantiza que NUNCA se intente descargar la de la app (si por error
+        # no existiera la imagen local, fallaria en vez de coger otra del registro). Con "--pull missing"
+        # tambien funcionaria, pero "never" hace la prueba mas estricta.
+        run: |
+          docker compose pull db
+          docker compose up -d --pull never
 
       - name: Esperar a que la app este sana (healthy)
         working-directory: deploy
