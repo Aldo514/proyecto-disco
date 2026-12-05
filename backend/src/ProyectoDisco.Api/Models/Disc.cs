@@ -14,6 +14,14 @@ public class Disc
     public string? Label { get; set; }
     public DiscCondition Condition { get; set; }
 
+    // Estado del disco: en la colección (Owned) o en la lista de deseos (Wanted).
+    // Es un solo tipo de entidad con un "estado" en vez de dos tablas: un deseo y un disco comprado
+    // comparten casi todos los datos, y "comprarlo" es solo cambiar el estado.
+    public DiscStatus Status { get; set; } = DiscStatus.Owned;
+
+    // Prioridad del deseo. Solo tiene sentido con Status = Wanted; en Owned siempre es NULL.
+    public WishPriority? Priority { get; set; }
+
     public decimal? Price { get; set; }
     public DateOnly? PurchaseDate { get; set; }
 
@@ -44,6 +52,19 @@ public enum DiscFormat
     Cassette,
     Digital,
     Other
+}
+
+public enum DiscStatus
+{
+    Owned,
+    Wanted
+}
+
+public enum WishPriority
+{
+    High,
+    Medium,
+    Low
 }
 
 public enum DiscCondition

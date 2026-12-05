@@ -53,6 +53,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             // Guardamos los enums como texto ("Vinyl") en vez de número (0): más legible en la BD.
             disc.Property(d => d.Format).HasConversion<string>().HasMaxLength(20);
             disc.Property(d => d.Condition).HasConversion<string>().HasMaxLength(20);
+            // HasDefaultValue pone DEFAULT 'Owned' en la columna: los discos que ya existían al aplicar
+            // la migración quedan como Owned (en la colección).
+            disc.Property(d => d.Status).HasConversion<string>().HasMaxLength(20).HasDefaultValue(DiscStatus.Owned);
+            disc.Property(d => d.Priority).HasConversion<string>().HasMaxLength(20);
 
             // Relación con el usuario: si se borra el usuario, se borran sus discos (cascada).
             // La navegación es opcional (UserId nullable) por los discos anteriores a las cuentas.
@@ -61,8 +65,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
                 .HasForeignKey(d => d.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
 
-            // Casi todas las consultas filtran por usuario y ordenan/buscan por artista.
-            disc.HasIndex(d => new { d.UserId, d.Artist });
+            // Casi todas las consultas filtran por usuario, luego por estado (colección o deseos) y ordenan
+            // por artista. Un índice compuesto sirve también a sus prefijos: (UserId) y (UserId, Status)
+            // quedan cubiertos, así que sustituye al antiguo (UserId, Artist) sin necesitar otro índice más.
+            disc.HasIndex(d => new { d.UserId, d.Status, d.Artist });
 
             // Índice ÚNICO compuesto y filtrado: un mismo usuario no puede tener dos discos con el mismo
             // ejemplar de Discogs (dos usuarios distintos sí pueden tener el mismo ejemplar).

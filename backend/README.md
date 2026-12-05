@@ -16,7 +16,8 @@ backend/
     ├── Data/AppDbContext.cs        # DbContext de EF Core
     ├── Data/Migrations/            # Migraciones generadas por EF Core
     ├── Discs/DiscDtos.cs           # DTOs de entrada y salida + validación
-    ├── Discs/DiscEndpoints.cs      # Rutas /api/discs
+    ├── Discs/DiscEndpoints.cs      # Rutas /api/discs (incluye acquire)
+    ├── Stats/                      # GET /api/stats (agregados en SQL)
     ├── Common/PagedResponse.cs     # Respuesta paginada genérica
     ├── Metadata/                   # Autocompletar (IMetadataProvider); MusicBrainz conservado sin registrar
     ├── Auth/                       # Identity: endpoints de sesión, email simulado, reclamo de discos huérfanos
@@ -64,8 +65,11 @@ Todas las rutas `/api/discs`, `/api/discogs` y `/api/metadata` **requieren sesi�
 | POST | `/api/auth/register`, `/api/auth/login?useCookies=true`, `/api/auth/forgotPassword`, `/api/auth/resetPassword` (públicas, con límite de intentos) | ✅ |
 | POST | `/api/auth/logout` (204; requiere sesión) | ✅ |
 | GET | `/api/auth/me` (`{ email }`; requiere sesión) | ✅ |
-| GET | `/api/discs` (query: `search`, `format`, `condition`, `genre`, `sort`, `page`, `pageSize`; devuelve `PagedResponse`) | ✅ |
-| GET | `/api/discs/genres` (géneros distintos, ordenados) | ✅ |
+| GET | `/api/discs` (query: `search`, `format`, `condition`, `genre`, `status` (Owned por defecto | Wanted), `sort` (con `priority` solo para Wanted), `page`, `pageSize`; devuelve `PagedResponse`) | ✅ |
+| GET | `/api/discs/genres?status=` (géneros distintos, ordenados; Owned por defecto) | ✅ |
+| POST | `/api/discs/{id}/acquire` (pasa un deseo a la colección; ver Lista de deseos) | ✅ |
+| GET | `/api/stats` (estadísticas de la colección) | ✅ |
+| GET/POST | `/api/discogs/wantlist/preview`, `/api/discogs/wantlist/import` (importar la wantlist de Discogs) | ✅ |
 | GET | `/api/metadata/search?query=` (autocompletar con Discogs (credenciales de la app); 502 si falla Discogs, 503 si no está configurado) | ✅ |
 | GET/POST/DELETE | `/api/discogs/connection`, `/connect`, `/callback` (vinculación OAuth de la cuenta de Discogs; ver sección Discogs) | ✅ |
 | GET | `/api/discogs/import/preview` (recuentos de lo que se importaría; no guarda nada) | ✅ |
@@ -205,6 +209,33 @@ MusicBrainz pide un `User-Agent` con el formato `App/versión ( contacto )`. El 
 ```powershell
 dotnet user-secrets set "MusicBrainz:UserAgent" "ProyectoDisco/0.1 ( tu-contacto )" --project src/ProyectoDisco.Api
 ```
+
+
+## Lista de deseos
+
+Un deseo es un `Disc` más con `status = Wanted` (los de la colección son `Owned`). Se usa una sola tabla porque comparten casi todos los campos y "comprarlo" es solo cambiar el estado.
+
+- `status` (`Owned` | `Wanted`) es opcional al crear (`Owned` por defecto); en `PUT` se conserva el actual si no se envía. `priority` (`High` | `Medium` | `Low`) solo se guarda con `Wanted`; con `Owned` se descarta (queda `null`).
+- `GET /api/discs?status=Wanted` lista los deseos. **Por defecto el listado es `Owned`**, así la colección no mezcla deseos. Un `status` no válido da 400. Todos los filtros (género, formato, búsqueda...) valen con ambos estados. `sort=priority` (High, Medium, Low y sin prioridad al final) solo existe con `status=Wanted` (400 con Owned). `/api/discs/genres?status=` respeta el mismo parámetro.
+- `POST /api/discs/{id}/acquire` con cuerpo opcional `{ price?, purchaseDate?, condition? }` pasa un deseo a `Owned`: pone `priority = null`, `purchaseDate` (hoy si no se indica) y, si se envían, precio y condición. Responde 200 con el disco; 404 si no existe o es de otro usuario; 409 si ya era `Owned`.
+- Índice `(UserId, Status, Artist)`: sustituye al antiguo `(UserId, Artist)`; al ser compuesto también cubre las consultas por `(UserId)` y `(UserId, Status)`, así que no hace falta un índice más. La migración `AddWishlist` solo añade las columnas (`Status` con `DEFAULT 'Owned'`, así los discos existentes quedan `Owned`) y cambia ese índice.
+
+### Importar la wantlist de Discogs
+
+- `GET /api/discogs/wantlist/preview`: `{ username, totalInDiscogs, alreadyInCollection, possibleDuplicates, toImport, sample }`. No guarda nada.
+- `POST /api/discogs/wantlist/import`: crea los deseos nuevos (`Wanted`, prioridad `Medium`, condición `New`, sin precio ni fecha, `DiscogsReleaseId` = id del release, sin `DiscogsInstanceId`) y devuelve `{ imported, alreadyInCollection, skippedAsDuplicates, totalInDiscogs }`. Idempotente.
+- Se omite un deseo si ya tienes un disco (Owned **o** Wanted) con ese `DiscogsReleaseId` (`alreadyInCollection`) o con el mismo título+artista sin distinguir mayúsculas (`possibleDuplicates`).
+- Mismos errores (409 `discogs_not_connected` / `discogs_reconnect`, 502, 503) y misma caché por usuario de 10 min que la colección (con otra clave).
+- **Importar la colección** sigue creando discos `Owned`. Si en la colección de Discogs aparece un disco que tienes como `Wanted` (mismo release o mismo título+artista), en vez de duplicarlo se **pasa a `Owned`** (se le asigna su `DiscogsInstanceId`; precio y fecha se dejan como estaban). Se informa en `fromWishlist` (preview) y `promotedFromWishlist` (import). Los deseos nunca cuentan como "posibles duplicados" de la colección.
+
+## Estadísticas
+
+`GET /api/stats` (requiere sesión) devuelve, solo sobre los discos `Owned` salvo `wantedCount`:
+
+- `summary`: `ownedCount`, `wantedCount`, `totalSpent`, `averagePrice` (solo discos con precio), `pricedCount`, `currency` ("EUR").
+- `byGenre` (top 10 + "Otros"; sin género -> "Sin género"), `byFormat`, `byDecade` + `unknownYearCount`, `purchasesByYear`, `topArtists` (top 10).
+
+Cada agregado es una consulta SQL con `GROUP BY` (EF Core + Npgsql); "Otros" se agrupa en memoria. El dinero es `decimal`. Nota: EF no traduce un `OrderBy` sobre un `record` construido dentro del `Select`, por eso las consultas proyectan tipos anónimos y se convierten a DTO después. Los géneros distinguen mayúsculas ("jazz" != "Jazz").
 
 ## Comandos útiles de EF Core
 

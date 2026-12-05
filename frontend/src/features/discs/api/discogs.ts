@@ -1,7 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery } from "@tanstack/react-query"
 import { api } from "@/api/client"
 import { ApiError, toApiError } from "@/api/errors"
-import { discKeys } from "./keys"
+import { useInvalidateDiscData } from "./mutations"
+import { discKeys, type ImportKind } from "./keys"
 
 // Errores de la integración con Discogs. Se usa el `detail` del ProblemDetails cuando existe
 // (el backend explica el motivo: token rechazado, no conectado…) y, si no, un mensaje genérico
@@ -33,36 +34,66 @@ export function needsDiscogsConnection(error: unknown): boolean {
   )
 }
 
+// Resumen común de la vista previa. La colección y la wantlist devuelven formas parecidas pero con
+// nombres distintos (alreadyImported / alreadyInCollection), así que se normalizan aquí y el diálogo
+// es el mismo para las dos.
+export interface ImportPreviewData {
+  username: string
+  totalInDiscogs: number
+  /** Ya presentes en la app: importados (colección) o en colección/deseos (wantlist). */
+  alreadyHave: number
+  possibleDuplicates: number
+  toImport: number
+  sample: { title: string; artist: string; year: number | null; format: string }[]
+  /** Solo colección: deseos que pasarán a la colección al importar. */
+  fromWishlist: number
+}
+
+export interface ImportResultData {
+  imported: number
+  skippedAsDuplicates: number
+  /** Solo colección: deseos que han pasado a la colección. */
+  promotedFromWishlist: number
+}
+
 // Vista previa de la importación. Solo se lanza con el diálogo abierto (`enabled`) y se
 // vuelve a pedir cada vez que se abre (staleTime 0 + gcTime 0) porque la colección puede cambiar.
-export function useImportPreview(enabled: boolean) {
+export function useImportPreview(kind: ImportKind, enabled: boolean) {
   return useQuery({
-    queryKey: discKeys.discogsPreview(),
+    queryKey: discKeys.discogsPreview(kind),
     enabled,
     retry: false,
     staleTime: 0,
     gcTime: 0,
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ signal }): Promise<ImportPreviewData> => {
+      if (kind === "wantlist") {
+        const { data, error, response } = await api.GET("/api/discogs/wantlist/preview", { signal })
+        if (!data) throw discogsError(error, response, "No se pudo leer tu lista de deseos de Discogs")
+        const { alreadyInCollection, ...rest } = data
+        return { ...rest, alreadyHave: alreadyInCollection, fromWishlist: 0 }
+      }
       const { data, error, response } = await api.GET("/api/discogs/import/preview", { signal })
       if (!data) throw discogsError(error, response, "No se pudo leer tu colección de Discogs")
-      return data
+      const { alreadyImported, ...rest } = data
+      return { ...rest, alreadyHave: alreadyImported }
     },
   })
 }
 
-export function useImportFromDiscogs() {
-  const queryClient = useQueryClient()
+export function useImportFromDiscogs(kind: ImportKind) {
+  const invalidate = useInvalidateDiscData()
   return useMutation({
-    mutationFn: async () => {
+    mutationFn: async (): Promise<ImportResultData> => {
+      if (kind === "wantlist") {
+        const { data, error, response } = await api.POST("/api/discogs/wantlist/import")
+        if (!data) throw discogsError(error, response, "No se pudo importar tu lista de deseos")
+        return { ...data, promotedFromWishlist: 0 }
+      }
       const { data, error, response } = await api.POST("/api/discogs/import")
       if (!data) throw discogsError(error, response, "No se pudo importar desde Discogs")
       return data
     },
-    // Tras importar, las listas y los géneros quedan obsoletos.
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: discKeys.lists() }),
-        queryClient.invalidateQueries({ queryKey: discKeys.genres() }),
-      ]),
+    // Tras importar, listas, géneros y estadísticas quedan obsoletos.
+    onSuccess: invalidate,
   })
 }

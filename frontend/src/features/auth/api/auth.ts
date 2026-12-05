@@ -6,12 +6,13 @@ import type { CurrentUser } from "@/api/types"
 import { authKeys } from "./keys"
 
 // Borra los datos del usuario anterior: la caché de React Query (salvo la sesión) y la caché
-// de la PWA (`api-discs`, que el service worker usa para ver la colección sin conexión).
+// de la PWA (`api-discs` y `api-stats`, que el service worker usa para ver la colección y las
+// estadísticas sin conexión).
 // Sin esto, otro usuario del mismo navegador podría ver discos ajenos sin conexión.
 async function clearPrivateData(queryClient: QueryClient) {
   queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== authKeys.all[0] })
   if ("caches" in window) {
-    await caches.delete("api-discs")
+    await Promise.all([caches.delete("api-discs"), caches.delete("api-stats")])
   }
 }
 
