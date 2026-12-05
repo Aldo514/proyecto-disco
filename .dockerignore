@@ -1,0 +1,42 @@
+# .dockerignore: archivos que NO se envian a Docker como "contexto de build". Reduce el tiempo de build
+# (no se copian cientos de MB de node_modules) y evita que secretos o artefactos locales acaben en la imagen.
+
+# Control de versiones y herramientas
+.git
+.github
+.claude
+.vs
+.vscode
+.idea
+
+# Secretos y configuracion local (nunca deben entrar en una imagen)
+**/.env
+**/.env.*
+!**/.env.example
+**/*.user
+**/*.pfx
+**/appsettings.Development.local.json
+**/secrets.json
+
+# Frontend: se reinstalan dentro de la imagen
+**/node_modules
+frontend/dist
+**/*.tsbuildinfo
+
+# Backend: se recompilan dentro de la imagen
+**/bin
+**/obj
+backend/src/ProyectoDisco.Api/wwwroot
+
+# Salidas de publicacion local y logs
+artifacts
+**/*.log
+**/TestResults
+
+# Despliegue y documentacion: no hacen falta para compilar
+deploy
+docs
+scripts
+**/*.md
+Dockerfile
+.dockerignore

@@ -83,6 +83,7 @@ Si algo ya está en marcha, no lo arranca dos veces. Usa `.\dev.ps1 -NoBrowser` 
 ## Documentación
 
 - [Contexto y registro de decisiones](docs/decisiones.md)
+- [Despliegue en el servidor (Docker + GitHub Actions)](docs/despliegue.md). Alternativa sin Docker: `scripts/publish.ps1` (ver `backend/README.md`)
 - [Roadmap](docs/roadmap.md)
 - [Arquitectura](docs/arquitectura.md)
 - [Decisiones de arquitectura (ADR)](docs/adr/)

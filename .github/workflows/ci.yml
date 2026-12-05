@@ -1,0 +1,61 @@
+# Integracion continua (CI): comprueba que el codigo compila y pasa las comprobaciones en cada cambio.
+#
+# Conceptos de GitHub Actions:
+#  * WORKFLOW: un archivo YAML en .github/workflows/. Describe QUE se ejecuta y CUANDO.
+#  * EVENTO ("on"): lo que dispara el workflow (aqui, un push o un Pull Request).
+#  * JOB: un grupo de pasos que corre en una maquina virtual limpia ("runner"). Los jobs de un workflow
+#    corren en paralelo salvo que uno declare "needs" de otro.
+#  * STEP: un paso del job: o bien "uses" (una ACTION reutilizable de otra persona, fijada a una version
+#    como actions/checkout@v7) o bien "run" (un comando de shell).
+name: CI
+
+on:
+  push:            # En cada push a cualquier rama...
+  pull_request:    # ...y en cada Pull Request (se ve el resultado en la propia PR).
+
+# Permisos minimos del GITHUB_TOKEN (un token temporal que GitHub da a cada ejecucion): solo leer el codigo.
+permissions:
+  contents: read
+
+# Si llega un push nuevo a la misma rama mientras corre uno anterior, se cancela el antiguo (ahorra minutos).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (.NET)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7          # Descarga el codigo del repositorio en el runner.
+      - uses: actions/setup-dotnet@v6      # Instala el SDK de .NET.
+        with:
+          dotnet-version: 10.0.x
+      # -warnaserror: cualquier aviso del compilador cuenta como error (hoy hay 0 avisos; asi no se cuelan).
+      # Aun no hay proyecto de tests; cuando exista se anadira "dotnet test".
+      - name: Compilar
+        run: dotnet build backend/ProyectoDisco.slnx -c Release -warnaserror
+
+  frontend:
+    name: Frontend (React)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend        # Todos los "run" de este job se ejecutan en frontend/.
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm                       # Guarda la cache de npm entre ejecuciones (acelera "npm ci").
+          cache-dependency-path: frontend/package-lock.json
+      - name: Instalar dependencias
+        run: npm ci                        # Instalacion exacta segun package-lock.json.
+      - name: Comprobar tipos
+        run: npm run typecheck
+      # oxlint solo devuelve error (codigo de salida != 0) si hay ERRORES; los avisos (warnings) se
+      # muestran pero no hacen fallar el job.
+      - name: Lint
+        run: npm run lint
+      - name: Compilar
+        run: npm run build

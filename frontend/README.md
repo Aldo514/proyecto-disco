@@ -154,3 +154,30 @@ La app es instalable y funciona parcialmente sin conexión (`vite-plugin-pwa`, c
 - **Actualizaciones**: con `registerType: "prompt"`, al haber versión nueva aparece un aviso "Hay una nueva versión" con el botón "Actualizar" (`src/components/pwa/PwaUpdatePrompt.tsx`).
 - **Instalar en el móvil**: el navegador solo ofrece instalar si la página se sirve por **HTTPS** (o `localhost`). Con la IP de la red local por HTTP no funciona; hay que desplegarla con HTTPS o usar un túnel.
 - **Regenerar iconos**: editar `public/pwa-icon.svg` y ejecutar `npm run generate-pwa-assets` (config en `pwa-assets.config.ts`). Los PNG de `public/` se versionan; no se generan en el build.
+## Ruta base y despliegue en subruta
+
+La app puede servirse en la raíz (`https://dominio/`) o bajo una subruta (`https://chobos.es/aldo/`).
+La ruta base se fija **en tiempo de build** con la variable `VITE_BASE_PATH` (por defecto `/`):
+
+```powershell
+$env:VITE_BASE_PATH='/aldo/'; npm run build; Remove-Item Env:VITE_BASE_PATH
+```
+
+Qué cambia con la base:
+- `vite.config.ts` normaliza el valor (barra inicial y final) y lo pasa a `base`: Vite antepone ese prefijo a los assets del HTML (`/aldo/assets/...`, favicon, manifest). En código está disponible como `import.meta.env.BASE_URL` (acaba siempre en `/`).
+- `src/lib/base-path.ts` exporta `BASE_PATH` (la base sin barra final: `""` o `"/aldo"`). Lo usan el router (`basename`) y el cliente de la API (`baseUrl`, de modo que `/api/...` pasa a `/aldo/api/...`, mismo origen).
+- Las rutas internas (`<Link to="/login">`, `navigate("/")`, `returnTo`) siguen siendo relativas a la raíz: el router añade y quita la base. Fuera del router, `appPathname()` quita la base de `window.location.pathname`.
+- PWA: el manifest usa `scope`, `start_url` e `id` = base; el service worker se registra en `${base}sw.js` con ámbito `${base}`; `navigateFallback` es `${base}index.html` y `${base}api/` queda excluido; las reglas de caché de `/api/discs` y `/api/stats` usan el prefijo.
+- Los nombres de Cache Storage y las claves de localStorage llevan el prefijo `proyecto-disco` (son por origen y el dominio puede alojar otras apps). Las claves antiguas se leen como respaldo y el logout borra también las cachés antiguas (`api-discs`, `api-stats`).
+- El servidor web debe devolver `index.html` para cualquier ruta bajo la base que no sea un archivo (fallback de SPA) y reenviar `${base}api/` al backend.
+
+En desarrollo (`npm run dev`) la base es `/` y el proxy de `/api` sigue como siempre.
+
+Probar el build con subruta en local (sin API detrás):
+
+```powershell
+$env:VITE_BASE_PATH='/aldo/'; npm run build; Remove-Item Env:VITE_BASE_PATH
+npx vite preview --base /aldo/ --port 5174 --strictPort
+```
+
+y abrir `http://localhost:5174/aldo/`.

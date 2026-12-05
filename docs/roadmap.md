@@ -34,5 +34,5 @@ Las tareas concretas de cada fase se gestionan como *issues* en GitHub y en el t
 
 ## Fase 4: Calidad y despliegue
 - [ ] Tests de backend (xUnit) y frontend (Vitest, Playwright)
-- [ ] CI con GitHub Actions
-- [ ] Despliegue público
+- [ ] CI con GitHub Actions (en curso: workflows `ci.yml` y `docker.yml` escritos; falta verlos en verde en GitHub)
+- [ ] Despliegue público (en curso: `Dockerfile`, `deploy/` y `docs/despliegue.md` listos; falta el servidor, los secrets y la primera publicación)

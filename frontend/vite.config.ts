@@ -11,7 +11,17 @@ export default defineConfig(({ mode }) => {
   const apiTarget =
     process.env.VITE_API_PROXY_TARGET ?? env.VITE_API_PROXY_TARGET ?? 'http://localhost:5148'
 
+  // Ruta base de la app (p. ej. "/aldo/"), fijada en tiempo de build con VITE_BASE_PATH.
+  // `base` de Vite es el prefijo con el que se escriben las URL de los assets (JS, CSS, iconos)
+  // en el HTML generado: con base "/aldo/" el HTML pide "/aldo/assets/index-xxx.js".
+  // En código, Vite expone ese valor como `import.meta.env.BASE_URL` (siempre con barra final).
+  // Se normaliza: barra inicial y final obligatorias; por defecto "/" (raíz, también en dev).
+  const rawBase = (process.env.VITE_BASE_PATH ?? env.VITE_BASE_PATH ?? '/').trim()
+  const trimmed = rawBase.replace(/^\/+|\/+$/g, '')
+  const base = trimmed ? `/${trimmed}/` : '/'
+
   return {
+    base,
     plugins: [
       react(),
       tailwindcss(),
@@ -24,7 +34,11 @@ export default defineConfig(({ mode }) => {
           short_name: 'Discos',
           description: 'Gestiona tu colección de discos.',
           lang: 'es',
-          start_url: '/',
+          // scope y start_url = base: el navegador solo trata como "de la app" las URL bajo esa
+          // ruta (importante si en el mismo dominio hay otras apps).
+          scope: base,
+          start_url: base,
+          id: base,
           display: 'standalone',
           theme_color: '#fcfbf9',
           background_color: '#fcfbf9',
@@ -39,15 +53,17 @@ export default defineConfig(({ mode }) => {
           // Precache de los assets de la app (JS, CSS, HTML, iconos, fuentes).
           globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
           // Las rutas de la SPA devuelven index.html, salvo /api (que debe ir a la red).
-          navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api/],
+          navigateFallback: `${base}index.html`,
+          navigateFallbackDenylist: [new RegExp(`^${base}api/`)],
           runtimeCaching: [
             {
               // Colección: red primero (datos frescos); si tarda más de 3 s o no hay red, usa la caché.
-              urlPattern: ({ url }) => url.pathname.startsWith('/api/discs'),
+              urlPattern: ({ url }) => url.pathname.startsWith(`${base}api/discs`),
               handler: 'NetworkFirst',
               options: {
-                cacheName: 'api-discs',
+                // Prefijo propio en los nombres: Cache Storage es por origen y en el mismo dominio
+                // puede haber otras apps.
+                cacheName: 'proyecto-disco-api-discs',
                 networkTimeoutSeconds: 3,
                 expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 * 7 },
                 cacheableResponse: { statuses: [200] },
@@ -55,10 +71,10 @@ export default defineConfig(({ mode }) => {
             },
             {
               // Estadísticas: igual que la colección (red primero y, sin red, la última copia).
-              urlPattern: ({ url }) => url.pathname.startsWith('/api/stats'),
+              urlPattern: ({ url }) => url.pathname.startsWith(`${base}api/stats`),
               handler: 'NetworkFirst',
               options: {
-                cacheName: 'api-stats',
+                cacheName: 'proyecto-disco-api-stats',
                 networkTimeoutSeconds: 3,
                 expiration: { maxEntries: 5, maxAgeSeconds: 60 * 60 * 24 * 7 },
                 cacheableResponse: { statuses: [200] },
@@ -74,7 +90,7 @@ export default defineConfig(({ mode }) => {
                 url.hostname.endsWith('.archive.org'),
               handler: 'CacheFirst',
               options: {
-                cacheName: 'covers',
+                cacheName: 'proyecto-disco-covers',
                 // 500 portadas: la colección importada ya tiene ~175 y hay margen para crecer.
                 expiration: {
                   maxEntries: 500,

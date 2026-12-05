@@ -1,0 +1,109 @@
+# docker-compose.yml de Proyecto Disco (se copia al servidor, a /srv/aldo, junto a un archivo .env).
+#
+# Docker Compose describe en un archivo VARIOS contenedores que trabajan juntos y los levanta con un solo
+# comando ("docker compose up -d"). Aqui son dos: la base de datos (db) y la aplicacion (app).
+#
+# Las variables ${...} se rellenan con el archivo ".env" de esta misma carpeta (ver .env.example).
+# "${VAR:-valor}" significa: usa VAR y, si no existe, "valor".
+
+# Nombre del "proyecto" de Compose: prefija los nombres de contenedores, redes y volumenes
+# (proyecto-disco-db-1, proyecto-disco_db_data...) para no chocar con las otras apps del servidor.
+name: proyecto-disco
+
+services:
+  # ---------------------------------------------------------------------------------------------
+  # Base de datos PostgreSQL
+  # ---------------------------------------------------------------------------------------------
+  db:
+    image: postgres:17-alpine          # Misma version mayor que en local (17). Alpine = imagen pequena.
+    restart: unless-stopped            # Se reinicia sola si falla o si se reinicia el servidor (salvo que la pares tu).
+    environment:
+      # La imagen de postgres crea la base y el usuario con estos valores SOLO la primera vez (volumen vacio).
+      POSTGRES_DB: ${POSTGRES_DB:-proyecto_disco}
+      POSTGRES_USER: ${POSTGRES_USER:-disco_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en el archivo .env}
+    volumes:
+      # VOLUMEN con nombre: carpeta persistente gestionada por Docker. Si borras o recreas el contenedor,
+      # los datos siguen aqui. (Solo "docker compose down -v" los borra: no lo uses a la ligera.)
+      - db_data:/var/lib/postgresql/data
+    # SIN "ports:": PostgreSQL NO se publica al servidor ni a internet. Solo la app (en la red interna de
+    # Compose) puede conectarse, usando el nombre "db" como direccion.
+    healthcheck:
+      # pg_isready comprueba que Postgres acepta conexiones. Compose marca el contenedor "healthy" cuando
+      # lo logra; "app" espera a ese estado (depends_on). El "$$" evita que Compose sustituya la variable:
+      # se expande dentro del contenedor.
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: 512m                    # Tope de RAM: si se pasa, Docker mata este contenedor y no al resto del servidor.
+    security_opt:
+      - no-new-privileges:true         # Los procesos del contenedor no pueden ganar privilegios extra.
+    logging: &logging
+      # Los logs de cada contenedor se guardan en disco; sin rotacion crecen sin limite y llenarian los 40 GB.
+      driver: json-file
+      options:
+        max-size: "10m"                # Cada archivo de log: maximo 10 MB...
+        max-file: "3"                  # ...y se conservan 3 (30 MB por contenedor como maximo).
+    networks:
+      - disco
+
+  # ---------------------------------------------------------------------------------------------
+  # Aplicacion (API + frontend)
+  # ---------------------------------------------------------------------------------------------
+  app:
+    # REGISTRO: servicio donde se guardan las imagenes (aqui GitHub Container Registry, ghcr.io).
+    # El tag (APP_TAG) elige la version: "latest" = la ultima de main; "sha-1a2b3c4" = una concreta
+    # (sirve para volver atras). GitHub Actions publica la imagen; aqui solo se descarga.
+    image: ghcr.io/aldo514/proyecto-disco:${APP_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy     # No arranca hasta que PostgreSQL responda (si no, las migraciones fallarian).
+    # Todas las variables del archivo .env (cadena de conexion, claves de Discogs...) entran en el contenedor.
+    env_file: .env
+    environment:
+      # Valores que no son secretos y van ligados a la red de este archivo; tienen prioridad sobre .env.
+      # Proxy__KnownNetworks: redes de las que nos fiamos para leer las cabeceras X-Forwarded-*. nginx corre
+      # en el servidor (fuera de Docker) y llega al contenedor a traves de la PASARELA de la red "disco"
+      # (172.30.10.1), no por loopback, asi que la app ve la conexion venir de esa subred. Sin confiar en
+      # ella ignoraria X-Forwarded-For/Proto y CF-Connecting-IP: todos los visitantes compartirian IP en
+      # el limite de intentos del login. Formato: CIDR separados por coma (ver Program.cs).
+      Proxy__KnownNetworks: 172.30.10.0/24
+      # Con Cloudflare delante, la IP real del visitante viene en CF-Connecting-IP.
+      Proxy__ClientIpHeader: CF-Connecting-IP
+    ports:
+      # "127.0.0.1:5080:8080" = el puerto 5080 del SERVIDOR (solo en su loopback) apunta al 8080 del contenedor.
+      # Con "5080:8080" (sin 127.0.0.1) Docker lo abriria en TODAS las interfaces, ademas saltandose el
+      # firewall tipo ufw (Docker escribe sus propias reglas de iptables), y cualquiera podria entrar
+      # directamente por IP:5080 sin pasar por Cloudflare/nginx. Asi solo nginx (en el mismo servidor) llega.
+      - "127.0.0.1:5080:8080"
+    healthcheck:
+      # wget viene en la imagen alpine. Comprueba /aldo/api/health (200 solo si la app y la BD responden;
+      # wget falla con 503). Si cambias App__PathBase, cambia tambien esta ruta.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/aldo/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s                # Margen para las migraciones del primer arranque.
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging                  # Misma rotacion que db (alias YAML definido arriba).
+    networks:
+      - disco
+
+# RED propia: los contenedores de este proyecto se ven entre si por nombre (app -> "db") y quedan aislados
+# de los contenedores de otras apps del servidor. La subred es FIJA para poder escribirla en
+# Proxy__KnownNetworks; si choca con otra red del servidor (comprobar con "docker network ls" y
+# "docker network inspect"), cambia ambas.
+networks:
+  disco:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24
+
+volumes:
+  db_data:
