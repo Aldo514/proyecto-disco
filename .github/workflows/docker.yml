@@ -38,6 +38,12 @@ jobs:
     name: Prueba de humo (amd64)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      # COMPOSE_FILE es una variable que el propio Compose lee: lista de archivos separados por ":" (en Linux),
+      # equivalente a "-f docker-compose.yml -f docker-compose.ci.yml". Asi TODOS los comandos "docker compose"
+      # de este job usan el archivo principal + el override de CI (que simula postgres_db y publica el puerto
+      # 5080), sin repetir los -f en cada paso.
+      COMPOSE_FILE: docker-compose.yml:docker-compose.ci.yml
     steps:
       - uses: actions/checkout@v7
 
@@ -57,16 +63,22 @@ jobs:
           cache-from: type=gha,scope=smoke
           cache-to: type=gha,scope=smoke,mode=max
 
+      # En el servidor, la red del proxy (iot_red_global) ya existe y es EXTERNA. Aqui la creamos a mano con
+      # una subred fija que no choque con las que usa el runner (docker0 y las redes que crea Compose).
+      - name: Crear la red del proxy (simulada)
+        run: docker network create --subnet 172.31.250.0/24 ci_proxy
+
       # .env de PRUEBA para el runner (valores ficticios; la maquina se destruye al terminar).
       # APP_TAG=ci hace que docker-compose.yml use la imagen local recien construida (ghcr.io/.../proyecto-disco:ci).
+      # PROXY_KNOWN_NETWORKS = subred de ci_proxy: el curl del runner llega a la app por la pasarela de esa
+      # red (172.31.250.1), igual que Nginx Proxy Manager llega en el servidor.
       - name: Crear .env de prueba
         run: |
           cat > deploy/.env <<'EOF'
           APP_TAG=ci
-          POSTGRES_DB=proyecto_disco
-          POSTGRES_USER=disco_app
-          POSTGRES_PASSWORD=ci-test-password
-          ConnectionStrings__Default=Host=db;Port=5432;Database=proyecto_disco;Username=disco_app;Password=ci-test-password
+          PROXY_NETWORK=ci_proxy
+          PROXY_KNOWN_NETWORKS=172.31.250.0/24
+          ConnectionStrings__Default=Host=postgres_db;Port=5432;Database=proyecto_disco;Username=proyecto_disco;Password=ci-test-password
           App__FrontendUrl=http://localhost:5080/aldo
           App__PathBase=/aldo
           EOF
@@ -74,12 +86,11 @@ jobs:
       - name: Levantar docker compose
         working-directory: deploy
         # Solo la imagen de la app debe ser la local (tag "ci", aun no existe en el registro); la de
-        # PostgreSQL hay que descargarla de Docker Hub. Por eso: primero "pull db" (descarga solo esa) y
-        # luego "up --pull never", que garantiza que NUNCA se intente descargar la de la app (si por error
-        # no existiera la imagen local, fallaria en vez de coger otra del registro). Con "--pull missing"
-        # tambien funcionaria, pero "never" hace la prueba mas estricta.
+        # PostgreSQL hay que descargarla de Docker Hub. Por eso: primero "pull postgres_db" (descarga solo
+        # esa) y luego "up --pull never", que garantiza que NUNCA se intente descargar la de la app (si por
+        # error no existiera la imagen local, fallaria en vez de coger otra del registro).
         run: |
-          docker compose pull db
+          docker compose pull postgres_db
           docker compose up -d --pull never
 
       - name: Esperar a que la app este sana (healthy)
@@ -127,7 +138,7 @@ jobs:
           [ "$code" = "200" ] && echo "OK    register -> 200" || { echo "FALLO register -> $code"; fail=1; }
 
           # Login "como si viniera de nginx/Cloudflare por HTTPS": la cookie debe salir con Path=/aldo y Secure.
-          # (Vale porque la peticion llega desde la pasarela de la red de Docker, que esta en Proxy__KnownNetworks.)
+          # (Vale porque el curl llega a la app por la pasarela de la red ci_proxy, incluida en PROXY_KNOWN_NETWORKS.)
           curl -s -D headers.txt -o /dev/null -H 'Content-Type: application/json' \
             -H 'X-Forwarded-Proto: https' -H 'CF-Connecting-IP: 203.0.113.7' \
             -d "$body" "$BASE/aldo/api/auth/login?useCookies=true"
@@ -156,6 +167,10 @@ jobs:
         if: always()
         working-directory: deploy
         run: docker compose down -v
+
+      - name: Borrar la red del proxy (simulada)
+        if: always()
+        run: docker network rm ci_proxy || true    # "|| true": no falla si no llego a crearse
 
   # ------------------------------------------------------------------------------------------------
   # Imagen multi-arquitectura. En PR y ramas feat/**: solo construye (valida que compila para ARM
@@ -251,27 +266,13 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
 
+      # La clave de despliegue esta RESTRINGIDA en el servidor (authorized_keys con command="/srv/aldo/deploy.sh",
+      # ver docs/despliegue.md): sea cual sea el comando que mandemos, el servidor ejecuta SIEMPRE ese script
+      # (descargar imagen, recrear el contenedor, esperar a healthy). Por eso aqui no se envia ningun comando
+      # ni script: solo se abre la conexion. Si alguien robase la clave, solo podria lanzar un despliegue.
+      # ssh devuelve el codigo de salida del script: si la app no llega a healthy, el job falla.
       - name: Actualizar en el servidor
         run: |
-          # Lo de dentro de <<'REMOTE' se ejecuta en el servidor (bash leyendo de la entrada estandar).
           ssh -i ~/.ssh/deploy_key -p "${DEPLOY_PORT:-22}" \
               -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
-              "$DEPLOY_USER@$DEPLOY_HOST" 'bash -s' <<'REMOTE'
-          set -euo pipefail
-          cd /srv/aldo
-          docker compose pull                 # Descarga la imagen nueva (la de APP_TAG, "latest" por defecto).
-          docker compose up -d                # Recrea solo lo que cambio (app); db sigue en marcha.
-          docker image prune -f               # Borra imagenes antiguas sin usar (libera disco).
-
-          # Esperar al healthcheck de la app (hasta ~2 min).
-          cid=$(docker compose ps -q app)
-          for i in $(seq 1 40); do
-            status=$(docker inspect --format '{{.State.Health.Status}}' "$cid")
-            echo "[$i] estado de salud: $status"
-            if [ "$status" = "healthy" ]; then exit 0; fi
-            sleep 3
-          done
-          echo "La app no llego a estar healthy tras el despliegue" >&2
-          docker compose logs --no-color --tail=100 app
-          exit 1
-          REMOTE
+              "$DEPLOY_USER@$DEPLOY_HOST"

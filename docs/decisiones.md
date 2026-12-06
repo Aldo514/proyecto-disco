@@ -8,7 +8,7 @@ Las decisiones importantes que tienen alternativas que merece la pena explicar l
 
 ## Contexto actual
 
-*Última actualización: 2026-12-03 (fase 3: usuarios y Discogs por usuario)*
+*Última actualización: 2026-12-06 (fase 4: despliegue en el servidor del amigo)*
 
 - **Qué es:** app web (PWA) para gestionar mi colección de discos, usable en escritorio y móvil.
 - **Para qué:** proyecto personal para modernizar mi perfil (vengo de JavaScript, .NET y SQL Server).
@@ -19,7 +19,8 @@ Las decisiones importantes que tienen alternativas que merece la pena explicar l
   - ✅ Frontend: React con lista, detalle, formulario y autocompletar. Es una PWA instalable.
   - ✅ Usuarios: registro, login y perfil; cada usuario ve solo sus discos y puede vincular su cuenta de Discogs (OAuth).
   - ✅ Lista de deseos (con importación de la *wantlist* de Discogs) y estadísticas.
-  - ⏳ Siguiente: pruebas de uso del autor; después, fase 4 (tests, CI y despliegue gratuito).
+  - ✅ CI con GitHub Actions; imagen Docker multi-arquitectura (se publica en GHCR al fusionar en `main`).
+  - ⏳ En curso: despliegue en `https://chobos.es/aldo/`, en el VPS de un amigo con Nginx Proxy Manager y un PostgreSQL 15 compartido. Después: tests.
 - **Repositorio:** https://github.com/Aldo514/proyecto-disco
 
 ---
@@ -28,10 +29,13 @@ Las decisiones importantes que tienen alternativas que merece la pena explicar l
 
 | Fecha | Decisión | Motivo | Más info |
 |---|---|---|---|
+| 2026-12-06 | La app se une a la red Docker del proxy del amigo (**Nginx Proxy Manager**, red `iot_red_global`, configurable con `PROXY_NETWORK`) y NPM reenvía `/aldo/` a `proyecto-disco-app:8080`; sin puertos publicados. Se confía en las cabeceras `X-Forwarded-*` de toda la subred (172.18.0.0/16) | El proxy está dentro de un contenedor, así que no puede llegar a `127.0.0.1:5080`; la IP del contenedor del proxy puede cambiar | `docs/despliegue.md` |
+| 2026-12-06 | Base de datos: el **PostgreSQL 15 compartido** del amigo (`postgres_db`), con base y rol `proyecto_disco` propios, en vez de un contenedor PostgreSQL 17 nuestro. La prueba de humo de CI usa `postgres:15-alpine` | Decisión del autor: misma versión y mismo servidor que el resto de servicios del amigo, y menos RAM. Contrapartida: la colección local (17) se migra con un volcado de solo datos | `docs/despliegue.md` |
+| 2026-12-06 | El despliegue entra por SSH con una clave **restringida** (`command="/srv/aldo/deploy.sh"`) que solo puede ejecutar ese script, y borra únicamente nuestras imágenes antiguas | Un usuario del grupo `docker` equivale a root en el servidor del amigo; si la clave se filtrara, solo serviría para redesplegar la app | `deploy/deploy.sh` |
 | 2026-12-05 | Despliegue continuo: al fusionar en `main`, GitHub Actions sube la imagen a GHCR y, por SSH, el servidor descarga la nueva versión y reinicia (`docker compose pull && up -d`). En cada PR se construye la imagen y se hace una prueba de humo | Desplegar sin pasos manuales y detectar fallos antes de fusionar | `docs/despliegue.md` |
 | 2026-12-05 | Imagen base `aspnet:10.0-alpine` (no *chiseled*), compilación multi-arquitectura sin emulación (`--platform=$BUILDPLATFORM` + `-a $TARGETARCH`), despliegue con `ssh` nativo (sin actions de terceros) y job `deploy` activado con la variable `DEPLOY_ENABLED` | Alpine trae `wget` para el healthcheck y pesa ~100 MB; QEMU solo se usa donde hace falta; el `ssh` del runner basta y reduce dependencias; `secrets` no se puede leer en el `if` de un job pero `vars` sí | `Dockerfile`, `.github/workflows/` |
 | 2026-12-05 | Imagen en **GitHub Container Registry** (GHCR), compilada para **x86 y ARM** | Gratis para repositorios públicos; no sabemos la arquitectura del servidor y así vale para las dos. La imagen no contiene secretos | — |
-| 2026-12-05 | Despliegue con **Docker Compose** en el servidor del amigo: contenedor de la app + PostgreSQL 17 propio, en `/srv/aldo`, con la app escuchando solo en `127.0.0.1:5080` | Preferencia del amigo; todo queda aislado de sus otras apps. El "sin Docker" del proyecto solo aplica al PC del autor | `deploy/` |
+| 2026-12-05 | Despliegue con **Docker Compose** en el servidor del amigo: contenedor de la app + PostgreSQL 17 propio, en `/srv/aldo`, con la app escuchando solo en `127.0.0.1:5080` (*sustituido el 2026-12-06: red de Nginx Proxy Manager y PostgreSQL 15 compartido*) | Preferencia del amigo; todo queda aislado de sus otras apps. El "sin Docker" del proyecto solo aplica al PC del autor | `deploy/` |
 | 2026-12-05 | Publicación *framework-dependent* con `scripts/publish.ps1` (compila el frontend con la ruta base y lo copia a `wwwroot`). El servidor necesitará el runtime de ASP.NET Core 10, salvo que usemos Docker | Paquete más pequeño; se decidirá Docker o systemd cuando responda el amigo | `scripts/publish.ps1` |
 | 2026-12-05 | En producción, OpenAPI, Scalar y `/api/dev/*` no existen. Hay `GET /api/health` para comprobar que la app y la BD responden | No exponer la documentación ni herramientas de prueba; poder vigilar el despliegue | `backend/README.md` |
 | 2026-12-05 | Sin redirección a HTTPS ni HSTS en la app: lo hacen Cloudflare y nginx | HSTS afectaría a todo `chobos.es`, que comparte otras apps del amigo | `backend/README.md` |

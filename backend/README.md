@@ -254,12 +254,14 @@ dotnet ef database update --project src/ProyectoDisco.Api
 ### Arquitectura
 
 ```
- Navegador --HTTPS--> Cloudflare --HTTPS--> nginx --HTTP--> Kestrel (esta API)
-                      (CDN, TLS, HSTS)      chobos.es       127.0.0.1:5080
-                                            /aldo/...  ->   /aldo/... (prefijo conservado)
+ Navegador --HTTPS--> Cloudflare --> Nginx Proxy Manager --HTTP--> proyecto-disco-app:8080 (esta API + frontend)
+                      (CDN, TLS, HSTS)   chobos.es/aldo/...   ->   /aldo/... (prefijo conservado)
+                                                                        |
+                                                                        v
+                                                          postgres_db (PostgreSQL 15 compartido)
 ```
 
-- **Cloudflare** termina el HTTPS público, fuerza HTTPS y gestiona HSTS. **nginx** reenvía `https://chobos.es/aldo/...` a `http://127.0.0.1:5080/aldo/...` **conservando el prefijo**. **Kestrel** (el servidor web de ASP.NET Core) solo escucha en loopback y nunca se expone a internet.
+- **Cloudflare** termina el HTTPS público, fuerza HTTPS y gestiona HSTS. **Nginx Proxy Manager** reenvía `https://chobos.es/aldo/...` a `http://proyecto-disco-app:8080/aldo/...` **conservando el prefijo**, por una red Docker compartida (`iot_red_global`). **Kestrel** (el servidor web de ASP.NET Core) no publica ningún puerto en el servidor: solo es accesible por esa red.
 - Un único proceso sirve **todo**: la API (`/api/...`) y el frontend compilado (`wwwroot/`). No hace falta servidor aparte para el frontend.
 - Funciona igual en una raíz propia (`https://otro.dominio/`): basta con `App__PathBase=""` y publicar con `-PathBase "/"`.
 
@@ -271,15 +273,15 @@ El dominio `chobos.es` lo comparten otras apps, así que esta cuelga de `/aldo`.
 
 ### Cabeceras reenviadas (`Proxy:*`) e IP real
 
-Detrás de nginx, Kestrel ve todas las conexiones como `127.0.0.1` por HTTP. nginx le cuenta la verdad en cabeceras `X-Forwarded-For` / `X-Forwarded-Proto` y el middleware `ForwardedHeaders` las aplica (`RemoteIpAddress` = IP real, `Request.Scheme` = `https`). Esto es lo que hace que el **límite de intentos** (particionado por `RemoteIpAddress`) cuente por visitante y no por proxy, y que la cookie sea `Secure` bajo HTTPS.
+Detrás del proxy, Kestrel ve todas las conexiones como venidas del proxy (su IP en la red Docker, o `127.0.0.1` sin Docker) por HTTP. nginx le cuenta la verdad en cabeceras `X-Forwarded-For` / `X-Forwarded-Proto` y el middleware `ForwardedHeaders` las aplica (`RemoteIpAddress` = IP real, `Request.Scheme` = `https`). Esto es lo que hace que el **límite de intentos** (particionado por `RemoteIpAddress`) cuente por visitante y no por proxy, y que la cookie sea `Secure` bajo HTTPS.
 
 **Riesgo:** cualquiera puede escribir esas cabeceras a mano. Por eso solo se hace caso si la conexión viene de un proxy **de confianza**: por defecto el loopback. Si se confiase en cualquiera, un atacante cambiaría la IP en cada petición y se saltaría el límite de intentos del login. Opciones:
 
-- `Proxy:KnownNetworks`: redes CIDR de confianza adicionales, separadas por coma (p. ej. `172.16.0.0/12` si nginx está en un contenedor Docker).
+- `Proxy:KnownNetworks`: redes CIDR de confianza adicionales, separadas por coma (p. ej. `172.18.0.0/16`, la subred de la red Docker donde está el proxy; con Docker se usa la variable `PROXY_KNOWN_NETWORKS` del compose).
 - `Proxy:KnownProxies`: IPs concretas de confianza.
 - `Proxy:ClientIpHeader`: cabecera de la que sacar la IP del visitante; con Cloudflare, `CF-Connecting-IP` (X-Forwarded-For puede traer IPs de Cloudflare). Solo es fiable si no se puede llegar a nginx sin pasar por Cloudflare.
 
-**HTTPS y HSTS:** `App:UseHttpsRedirection=false` en producción (Cloudflare y nginx ya fuerzan HTTPS; Kestrel solo recibe HTTP por loopback y sin puerto HTTPS configurado el middleware solo daría avisos). No se añade **HSTS** en la app: lo gestiona Cloudflare, y fijarlo desde una app afectaría a todo `chobos.es`.
+**HTTPS y HSTS:** `App:UseHttpsRedirection=false` en producción (Cloudflare y nginx ya fuerzan HTTPS; Kestrel solo recibe HTTP por la red interna y sin puerto HTTPS configurado el middleware solo daría avisos). No se añade **HSTS** en la app: lo gestiona Cloudflare, y fijarlo desde una app afectaría a todo `chobos.es`.
 
 ### Variables de entorno
 
@@ -288,7 +290,7 @@ Formato `Seccion__Clave` (doble guion bajo = `:`). Los valores de entorno tienen
 | Variable | Obligatoria | Ejemplo / valor | Para qué |
 |---|---|---|---|
 | `ASPNETCORE_ENVIRONMENT` | Sí | `Production` | Carga `appsettings.Production.json` y desactiva OpenAPI/Scalar y los endpoints de `/api/dev` |
-| `ASPNETCORE_URLS` | Sí | `http://127.0.0.1:5080` | Dirección de Kestrel (solo loopback) |
+| `ASPNETCORE_URLS` | Sí | `http://+:8080` (Docker, ya en la imagen); `http://127.0.0.1:5080` sin Docker | Dirección de Kestrel |
 | `ConnectionStrings__Default` | Sí | `Host=...;Database=proyecto_disco;Username=...;Password=...` | Cadena de conexión a PostgreSQL (secreto) |
 | `Discogs__ConsumerKey` | Sí* | (de Discogs > Developers) | Autocompletar y OAuth (secreto). *Sin ella, Discogs responde 503 |
 | `Discogs__ConsumerSecret` | Sí* | (idem) | Idem (secreto) |
@@ -329,7 +331,7 @@ El script hace `npm ci` + `npm run build` (con `VITE_BASE_PATH=/aldo/`), publica
 
 **Framework-dependent vs self-contained:** la publicación es *framework-dependent*: solo contiene nuestro código y necesita el **runtime ASP.NET Core 10** instalado en el servidor (o una imagen Docker `mcr.microsoft.com/dotnet/aspnet:10.0`, que ya lo trae). Es pequeña y recibe los parches de .NET con el runtime del sistema. *Self-contained* (`--self-contained true`) incluye el runtime dentro (~70 MB) y no exige instalar nada, pero hay que republicar para recibir parches. Si el servidor es ARM (p. ej. Hetzner CAX) usa `linux-arm64`.
 
-Arranque (ejemplo con systemd; el directorio de trabajo no importa, la config se busca junto al ejecutable):
+Arranque sin Docker (ejemplo con systemd; el directorio de trabajo no importa, la config se busca junto al ejecutable):
 
 ```
 ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS=http://127.0.0.1:5080 \
@@ -337,26 +339,8 @@ App__FrontendUrl=https://chobos.es/aldo ConnectionStrings__Default=... \
 dotnet ProyectoDisco.Api.dll        # (o el ejecutable ./ProyectoDisco.Api)
 ```
 
-### Ejemplo de nginx
+### Proxy inverso (Nginx Proxy Manager)
 
-`proxy_pass` **sin barra final** (ni ruta) para que nginx conserve el prefijo `/aldo` al reenviar:
+En el servidor real el proxy es un contenedor **Nginx Proxy Manager** que comparte la red Docker `iot_red_global` con la app (`proyecto-disco-app:8080`) y con el PostgreSQL compartido (`postgres_db`). Se configura una *Custom location* `/aldo/` que reenvía a `proyecto-disco-app:8080` **sin añadir ruta** (así se conserva el prefijo `/aldo`), y en Cloudflare una regla para **no cachear `/aldo/api/*`**. Los pasos completos, con las variables `PROXY_NETWORK`, `PROXY_KNOWN_NETWORKS` y `Proxy__ClientIpHeader=CF-Connecting-IP`, están en [`docs/despliegue.md`](../docs/despliegue.md).
 
-```nginx
-location /aldo/ {
-    proxy_pass http://127.0.0.1:5080;          # SIN barra final: se conserva /aldo/...
-
-    proxy_http_version 1.1;
-    proxy_set_header Host              $host;
-    proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;   # si Cloudflare termina TLS: ver nota
-    proxy_set_header CF-Connecting-IP  $http_cf_connecting_ip;
-
-    client_max_body_size 5m;                   # la API solo recibe JSON pequeño
-    proxy_read_timeout   60s;                  # la importación de Discogs puede tardar
-}
-location = /aldo { return 301 /aldo/; }
-```
-
-Notas: `$scheme` es el de la conexión Cloudflare -> nginx; si esa conexión es HTTP, usa `proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;` (Cloudflare lo envía como `https`) o `https` fijo, para que la cookie sea `Secure`. Con `CF-Connecting-IP` activa `Proxy__ClientIpHeader=CF-Connecting-IP`. Si nginx está en Docker, añade su red a `Proxy__KnownNetworks`.
-
-**Cloudflare:** crea una *Cache Rule* para **no cachear `/aldo/api/*`** (Bypass cache). Son respuestas por usuario; cachearlas filtraría datos entre cuentas. `/aldo/assets/*` sí puede cachearse (nombres con hash). El `index.html` y `sw.js` van con `no-cache`: respétalos (no fuerces un TTL largo en el borde).
+Si usas un nginx propio (p. ej. sin Docker, con `scripts/publish.ps1`), el requisito es el mismo: `proxy_pass` **sin barra final** para conservar `/aldo/`, y reenviar `X-Forwarded-For`, `X-Forwarded-Proto` y `CF-Connecting-IP`; añade la IP/red del proxy a `Proxy__KnownNetworks` o `Proxy__KnownProxies`.
