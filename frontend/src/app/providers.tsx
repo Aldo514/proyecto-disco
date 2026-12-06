@@ -6,6 +6,7 @@ import { useState, type ReactNode } from "react"
 import { ThemeProvider } from "@/components/theme/ThemeProvider"
 import { PwaUpdatePrompt } from "@/components/pwa/PwaUpdatePrompt"
 import { Toaster } from "@/components/ui/sonner"
+import { appPathname } from "@/lib/base-path"
 
 // Rutas accesibles sin sesión: un 401 en ellas es normal (p. ej. credenciales incorrectas).
 const PUBLIC_PATHS = ["/login", "/register", "/forgot-password", "/reset-password"]
@@ -15,7 +16,8 @@ function createQueryClient() {
   // y el guard (RequireAuth) redirige a /login. No hacemos nada en páginas públicas.
   const handle401 = (error: unknown) => {
     if (!(error instanceof ApiError) || error.status !== 401) return
-    if (PUBLIC_PATHS.includes(window.location.pathname)) return
+    // window.location incluye la base (/aldo/login): se quita para comparar con PUBLIC_PATHS.
+    if (PUBLIC_PATHS.includes(appPathname(window.location.pathname))) return
     client.setQueryData(authKeys.me(), null)
   }
 

@@ -1,0 +1,31 @@
+# Override SOLO para la prueba de humo de GitHub Actions (NO se copia al servidor).
+#
+# Se combina con el archivo principal:  docker compose -f docker-compose.yml -f docker-compose.ci.yml ...
+# (Compose fusiona ambos: lo que aqui se define se ANADE o sobrescribe lo del archivo principal.)
+#
+# En el servidor real la base de datos (postgres_db) y la red del proxy ya existen. En el runner de CI no,
+# asi que este archivo las simula: un PostgreSQL 15 (la misma version mayor que el servidor) y un puerto
+# local para que curl pueda llamar a la app. La red externa (ci_proxy) la crea el workflow antes de levantar.
+
+services:
+  postgres_db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: proyecto_disco
+      POSTGRES_USER: proyecto_disco
+      POSTGRES_PASSWORD: ci-test-password     # Valor ficticio: la maquina del runner se destruye al terminar.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U proyecto_disco -d proyecto_disco"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - proxy
+
+  app:
+    depends_on:
+      postgres_db:
+        condition: service_healthy            # No arranca hasta que PostgreSQL acepte conexiones.
+    ports:
+      # Solo para la prueba: el runner llama a http://127.0.0.1:5080. En el servidor NO se publica nada.
+      - "127.0.0.1:5080:8080"

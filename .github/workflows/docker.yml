@@ -1,0 +1,278 @@
+# Imagen Docker: construccion, prueba de humo, publicacion en GHCR y despliegue por SSH.
+#
+# Resumen:
+#   PR y push a feat/**  ->  smoke (prueba de humo en amd64)  ->  image (build multi-arch SIN publicar)
+#   push a main          ->  smoke  ->  image (build multi-arch y PUBLICA en GHCR)  ->  deploy (SSH al servidor)
+#
+# Conceptos:
+#  * REGISTRO (registry): almacen de imagenes Docker. Usamos GHCR (GitHub Container Registry, ghcr.io), que
+#    viene con GitHub: nos autenticamos con el GITHUB_TOKEN que GitHub genera en cada ejecucion.
+#  * SECRET: valor cifrado guardado en GitHub (Settings > Secrets and variables > Actions). Se usa como
+#    ${{ secrets.NOMBRE }}; GitHub oculta su valor en los logs. Nunca se escribe en el repositorio.
+#  * VARIABLE: como un secret pero visible (para valores no sensibles): ${{ vars.NOMBRE }}.
+#  * Multi-arquitectura: la misma imagen para x86 (amd64) y ARM (arm64). Docker guarda ambas bajo un mismo
+#    nombre y cada servidor descarga la suya. Como no sabemos cual usa el servidor, se publican las dos.
+name: Docker
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Nombre de la imagen: debe estar en MINUSCULAS (GHCR lo exige).
+  IMAGE: ghcr.io/aldo514/proyecto-disco
+
+jobs:
+  # ------------------------------------------------------------------------------------------------
+  # Prueba de humo (smoke test): levanta la app de verdad con docker compose y comprueba lo esencial.
+  # ------------------------------------------------------------------------------------------------
+  smoke:
+    name: Prueba de humo (amd64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # COMPOSE_FILE es una variable que el propio Compose lee: lista de archivos separados por ":" (en Linux),
+      # equivalente a "-f docker-compose.yml -f docker-compose.ci.yml". Asi TODOS los comandos "docker compose"
+      # de este job usan el archivo principal + el override de CI (que simula postgres_db y publica el puerto
+      # 5080), sin repetir los -f en cada paso.
+      COMPOSE_FILE: docker-compose.yml:docker-compose.ci.yml
+    steps:
+      - uses: actions/checkout@v7
+
+      # Buildx: el constructor moderno de Docker (necesario para cache de GitHub y multi-arquitectura).
+      - uses: docker/setup-buildx-action@v4
+
+      # Construye solo para amd64 (la del runner) y "load: true" deja la imagen en el Docker local del
+      # runner (con varias arquitecturas a la vez no se puede cargar localmente). La cache "gha" reutiliza
+      # capas entre ejecuciones; "mode=max" guarda tambien las capas de las etapas intermedias.
+      - name: Construir la imagen (amd64)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.IMAGE }}:ci
+          cache-from: type=gha,scope=smoke
+          cache-to: type=gha,scope=smoke,mode=max
+
+      # En el servidor, la red del proxy (iot_red_global) ya existe y es EXTERNA. Aqui la creamos a mano con
+      # una subred fija que no choque con las que usa el runner (docker0 y las redes que crea Compose).
+      - name: Crear la red del proxy (simulada)
+        run: docker network create --subnet 172.31.250.0/24 ci_proxy
+
+      # .env de PRUEBA para el runner (valores ficticios; la maquina se destruye al terminar).
+      # APP_TAG=ci hace que docker-compose.yml use la imagen local recien construida (ghcr.io/.../proyecto-disco:ci).
+      # PROXY_KNOWN_NETWORKS = subred de ci_proxy: el curl del runner llega a la app por la pasarela de esa
+      # red (172.31.250.1), igual que Nginx Proxy Manager llega en el servidor.
+      - name: Crear .env de prueba
+        run: |
+          cat > deploy/.env <<'EOF'
+          APP_TAG=ci
+          PROXY_NETWORK=ci_proxy
+          PROXY_KNOWN_NETWORKS=172.31.250.0/24
+          ConnectionStrings__Default=Host=postgres_db;Port=5432;Database=proyecto_disco;Username=proyecto_disco;Password=ci-test-password
+          App__FrontendUrl=http://localhost:5080/aldo
+          App__PathBase=/aldo
+          EOF
+
+      - name: Levantar docker compose
+        working-directory: deploy
+        # Solo la imagen de la app debe ser la local (tag "ci", aun no existe en el registro); la de
+        # PostgreSQL hay que descargarla de Docker Hub. Por eso: primero "pull postgres_db" (descarga solo
+        # esa) y luego "up --pull never", que garantiza que NUNCA se intente descargar la de la app (si por
+        # error no existiera la imagen local, fallaria en vez de coger otra del registro).
+        run: |
+          docker compose pull postgres_db
+          docker compose up -d --pull never
+
+      - name: Esperar a que la app este sana (healthy)
+        working-directory: deploy
+        run: |
+          # El healthcheck de docker-compose.yml marca el contenedor como "healthy" cuando /aldo/api/health responde 200.
+          cid=$(docker compose ps -q app)
+          for i in $(seq 1 60); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' "$cid")
+            echo "[$i] estado de salud: $status"
+            [ "$status" = "healthy" ] && exit 0
+            sleep 3
+          done
+          echo "La app no llego a estar healthy" >&2
+          exit 1
+
+      - name: Pruebas HTTP
+        run: |
+          set -u
+          BASE=http://127.0.0.1:5080
+          fail=0
+
+          # Comprueba que una URL devuelve el codigo esperado. Uso: expect <metodo> <ruta> <codigo>
+          expect() {
+            code=$(curl -s -o /dev/null -w '%{http_code}' -X "$1" "$BASE$2")
+            if [ "$code" = "$3" ]; then echo "OK    $1 $2 -> $code"; else echo "FALLO $1 $2 -> $code (esperado $3)"; fail=1; fi
+          }
+
+          expect GET /aldo/api/health 200
+          expect GET /aldo/ 200
+          expect GET /aldo/api/auth/me 401        # sin sesion
+          expect GET /aldo/api/noexiste 404       # las rutas /api desconocidas NO devuelven index.html
+          expect GET /aldo/profile 200            # ruta de la SPA: fallback a index.html
+
+          # La pagina principal debe ser HTML y apuntar a los assets bajo /aldo/.
+          html=$(curl -s "$BASE/aldo/")
+          echo "$html" | grep -qi '<!doctype html' && echo "OK    /aldo/ es HTML" || { echo "FALLO /aldo/ no es HTML"; fail=1; }
+          echo "$html" | grep -q '/aldo/assets/' && echo "OK    los assets llevan el prefijo /aldo/" || { echo "FALLO assets sin prefijo /aldo/"; fail=1; }
+
+          # Registro y login de un usuario de prueba.
+          EMAIL="smoke-$RANDOM@example.com"
+          PASS='Prueba-Humo-1'
+          body="{\"email\":\"$EMAIL\",\"password\":\"$PASS\"}"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$body" "$BASE/aldo/api/auth/register")
+          [ "$code" = "200" ] && echo "OK    register -> 200" || { echo "FALLO register -> $code"; fail=1; }
+
+          # Login "como si viniera de nginx/Cloudflare por HTTPS": la cookie debe salir con Path=/aldo y Secure.
+          # (Vale porque el curl llega a la app por la pasarela de la red ci_proxy, incluida en PROXY_KNOWN_NETWORKS.)
+          curl -s -D headers.txt -o /dev/null -H 'Content-Type: application/json' \
+            -H 'X-Forwarded-Proto: https' -H 'CF-Connecting-IP: 203.0.113.7' \
+            -d "$body" "$BASE/aldo/api/auth/login?useCookies=true"
+          head -1 headers.txt
+          grep -i '^set-cookie: ProyectoDisco.Auth=' headers.txt | grep -qi 'path=/aldo' && echo "OK    cookie con path=/aldo" || { echo "FALLO cookie sin path=/aldo"; fail=1; }
+          grep -i '^set-cookie: ProyectoDisco.Auth=' headers.txt | grep -qi 'secure' && echo "OK    cookie Secure (X-Forwarded-Proto aceptado)" || { echo "FALLO cookie sin Secure: no se confia en el proxy"; fail=1; }
+
+          # Login sin cabeceras de proxy (cookie no Secure para que curl la reenvie por HTTP) y uso de la sesion.
+          curl -s -c jar.txt -o /dev/null -H 'Content-Type: application/json' -d "$body" "$BASE/aldo/api/auth/login?useCookies=true"
+          code=$(curl -s -b jar.txt -o /dev/null -w '%{http_code}' "$BASE/aldo/api/auth/me")
+          [ "$code" = "200" ] && echo "OK    auth/me con sesion -> 200" || { echo "FALLO auth/me con sesion -> $code"; fail=1; }
+          code=$(curl -s -b jar.txt -o /dev/null -w '%{http_code}' "$BASE/aldo/api/discs")
+          [ "$code" = "200" ] && echo "OK    GET discs con sesion -> 200" || { echo "FALLO GET discs con sesion -> $code"; fail=1; }
+
+          exit $fail
+
+      # Si algo falla, se muestran los logs de los contenedores para diagnosticar.
+      - name: Logs de los contenedores (solo si falla)
+        if: failure()
+        working-directory: deploy
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color --tail=200
+
+      - name: Apagar y limpiar
+        if: always()
+        working-directory: deploy
+        run: docker compose down -v
+
+      - name: Borrar la red del proxy (simulada)
+        if: always()
+        run: docker network rm ci_proxy || true    # "|| true": no falla si no llego a crearse
+
+  # ------------------------------------------------------------------------------------------------
+  # Imagen multi-arquitectura. En PR y ramas feat/**: solo construye (valida que compila para ARM
+  # tambien). En push a main: ademas la publica en GHCR.
+  # ------------------------------------------------------------------------------------------------
+  image:
+    name: Imagen multi-arquitectura
+    needs: smoke                 # Solo se publica si la prueba de humo pasa.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60          # La compilacion de ARM bajo emulacion puede tardar.
+    permissions:
+      contents: read
+      packages: write            # Necesario para subir la imagen a GHCR con el GITHUB_TOKEN.
+    env:
+      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # QEMU: emulador de procesadores. Permite ejecutar en el runner x86 las instrucciones de ARM que
+      # pide algun paso de la construccion de la imagen arm64 (aqui casi nada: ver Dockerfile).
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+
+      # Entrar en GHCR (solo al publicar). Usuario = quien lanza el workflow; contrasena = GITHUB_TOKEN.
+      - name: Login en GHCR
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Calcula los tags y las etiquetas (labels) de la imagen: "latest" y "sha-<7 caracteres del commit>".
+      # Tambien anade la etiqueta org.opencontainers.image.source que enlaza el paquete con este repositorio.
+      - name: Tags y etiquetas
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=latest
+            type=sha,prefix=sha-,format=short
+
+      - name: Construir ${{ env.PUBLISH == 'true' && 'y publicar' || '(sin publicar)' }}
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: ${{ env.PUBLISH == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=multiarch
+          cache-to: type=gha,scope=multiarch,mode=max
+
+  # ------------------------------------------------------------------------------------------------
+  # Despliegue: el servidor descarga la imagen nueva y reinicia la app. Solo en push a main.
+  # ------------------------------------------------------------------------------------------------
+  deploy:
+    name: Desplegar en el servidor
+    needs: image
+    # Como saltarse el job SIN fallar mientras no haya servidor configurado:
+    # el contexto "secrets" NO se puede usar en el "if" de un job, pero "vars" (variables) si. Basta crear
+    # la variable de repositorio DEPLOY_ENABLED=true (Settings > Secrets and variables > Actions > Variables)
+    # cuando el servidor este listo. Sin ella, el job aparece como "skipped" (gris), no como error.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Un solo despliegue a la vez; uno nuevo espera al que esta en marcha (no se cancela a medias).
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+    steps:
+      - name: Comprobar que estan los secrets
+        run: |
+          for v in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
+            if [ -z "${!v}" ]; then echo "::error::Falta el secret $v (ver docs/despliegue.md)"; exit 1; fi
+          done
+
+      # SSH nativo (ya viene en el runner) en vez de una action de terceros: una dependencia menos, y a esta
+      # clave le damos acceso a un servidor real. known_hosts contiene la HUELLA del servidor: con
+      # StrictHostKeyChecking=yes, ssh se niega a conectar si el servidor no es el esperado (evita que
+      # alguien se haga pasar por el, "man in the middle", y reciba la conexion con nuestra clave).
+      - name: Preparar SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      # La clave de despliegue esta RESTRINGIDA en el servidor (authorized_keys con command="/srv/aldo/deploy.sh",
+      # ver docs/despliegue.md): sea cual sea el comando que mandemos, el servidor ejecuta SIEMPRE ese script
+      # (descargar imagen, recrear el contenedor, esperar a healthy). Por eso aqui no se envia ningun comando
+      # ni script: solo se abre la conexion. Si alguien robase la clave, solo podria lanzar un despliegue.
+      # ssh devuelve el codigo de salida del script: si la app no llega a healthy, el job falla.
+      - name: Actualizar en el servidor
+        run: |
+          ssh -i ~/.ssh/deploy_key -p "${DEPLOY_PORT:-22}" \
+              -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+              "$DEPLOY_USER@$DEPLOY_HOST"

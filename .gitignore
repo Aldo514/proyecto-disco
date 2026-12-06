@@ -13,6 +13,8 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+# Despliegue: la configuracion real del servidor (la plantilla deploy/.env.example si se sube)
+deploy/.env
 appsettings.Development.local.json
 *.pfx
 .claude/settings.local.json
@@ -31,3 +33,7 @@ obj/
 *.suo
 TestResults/
 *.tsbuildinfo
+
+# --- Publicación ---
+artifacts/
+backend/src/ProyectoDisco.Api/wwwroot/

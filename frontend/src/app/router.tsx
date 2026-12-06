@@ -1,6 +1,7 @@
 import { createBrowserRouter, Navigate } from "react-router"
 import { AppLayout } from "@/components/layout/AppLayout"
 import { RedirectIfAuthenticated, RequireAuth } from "@/features/auth/components/RequireAuth"
+import { BASE_PATH } from "@/lib/base-path"
 
 // Carga perezosa: cada página se descarga como un chunk aparte solo cuando se visita.
 // `lazy` de React Router espera un objeto con `Component`; el import dinámico lo resuelve.
@@ -8,7 +9,8 @@ import { RedirectIfAuthenticated, RequireAuth } from "@/features/auth/components
 // Estructura: AppLayout (cabecera) envuelve dos grupos de rutas:
 //  - públicas: /login, /register (redirigen a "/" si ya hay sesión), /forgot-password, /reset-password.
 //  - protegidas: todo lo demás, detrás de RequireAuth (redirige a /login si no hay sesión).
-export const router = createBrowserRouter([
+export const router = createBrowserRouter(
+  [
   {
     path: "/",
     element: <AppLayout />,
@@ -96,4 +98,8 @@ export const router = createBrowserRouter([
       },
     ],
   },
-])
+  ],
+  // basename: prefijo bajo el que vive la app. Las rutas (path, <Link to>, navigate) se siguen
+  // escribiendo relativas a la raíz ("/login"); el router añade y quita la base solo.
+  { basename: BASE_PATH },
+)

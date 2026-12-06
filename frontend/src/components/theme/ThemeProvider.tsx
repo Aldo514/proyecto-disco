@@ -1,10 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { ThemeContext, type Theme } from "./use-theme"
 
-const STORAGE_KEY = "proyecto-disco-theme"
+// Prefijo propio: localStorage es por origen y el dominio puede alojar otras apps.
+const STORAGE_KEY = "proyecto-disco.theme"
+const OLD_STORAGE_KEY = "proyecto-disco-theme" // clave anterior: se lee como respaldo
 
 function readStoredTheme(): Theme {
-  const stored = localStorage.getItem(STORAGE_KEY)
+  const stored = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(OLD_STORAGE_KEY)
   return stored === "light" || stored === "dark" || stored === "system" ? stored : "system"
 }
 

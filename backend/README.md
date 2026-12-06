@@ -104,7 +104,7 @@ Login con **email + contraseña** usando **ASP.NET Core Identity** y una **cooki
 dotnet user-secrets set "Owner:Email" "tu-email" --project src/ProyectoDisco.Api
 ```
 
-(No se pone en `appsettings.json`; si falta, no se asigna nada.) Las migraciones NO se aplican al arrancar: hay que ejecutar `dotnet ef database update`.
+(No se pone en `appsettings.json`; si falta, no se asigna nada.) En desarrollo las migraciones NO se aplican al arrancar: hay que ejecutar `dotnet ef database update` (en producción sí, ver sección Producción).
 
 **Solo en Development:** `DELETE /api/dev/test-users` borra los usuarios con email `@example.com` (y sus discos, en cascada). Sirve para limpiar tras las pruebas; no existe en producción.
 
@@ -246,3 +246,101 @@ dotnet ef migrations add NombreDelCambio --project src/ProyectoDisco.Api --outpu
 # Aplicar las migraciones pendientes a la base de datos
 dotnet ef database update --project src/ProyectoDisco.Api
 ```
+
+## Producción
+
+> Despliegue con Docker (imagen, `docker-compose.yml`, GitHub Actions, copias de seguridad y migración de datos): ver [`docs/despliegue.md`](../docs/despliegue.md). Esta sección describe la configuración de la API; la forma sin Docker es `scripts/publish.ps1` (ver "Publicar").
+
+### Arquitectura
+
+```
+ Navegador --HTTPS--> Cloudflare --> Nginx Proxy Manager --HTTP--> proyecto-disco-app:8080 (esta API + frontend)
+                      (CDN, TLS, HSTS)   chobos.es/aldo/...   ->   /aldo/... (prefijo conservado)
+                                                                        |
+                                                                        v
+                                                          postgres_db (PostgreSQL 15 compartido)
+```
+
+- **Cloudflare** termina el HTTPS público, fuerza HTTPS y gestiona HSTS. **Nginx Proxy Manager** reenvía `https://chobos.es/aldo/...` a `http://proyecto-disco-app:8080/aldo/...` **conservando el prefijo**, por una red Docker compartida (`iot_red_global`). **Kestrel** (el servidor web de ASP.NET Core) no publica ningún puerto en el servidor: solo es accesible por esa red.
+- Un único proceso sirve **todo**: la API (`/api/...`) y el frontend compilado (`wwwroot/`). No hace falta servidor aparte para el frontend.
+- Funciona igual en una raíz propia (`https://otro.dominio/`): basta con `App__PathBase=""` y publicar con `-PathBase "/"`.
+
+### Ruta base (`App:PathBase`)
+
+El dominio `chobos.es` lo comparten otras apps, así que esta cuelga de `/aldo`. `App:PathBase="/aldo"` hace que `app.UsePathBase("/aldo")` sea lo primero del pipeline: mueve `/aldo` de `Request.Path` a `Request.PathBase` (`/aldo/api/discs` pasa a `Path=/api/discs`, `PathBase=/aldo`). Así el routing encuentra los endpoints sin prefijo, y las URLs que genera el framework llevan el prefijo. Dos detalles importantes que están comentados en `Program.cs`: hay que llamar a `UseRouting()` explícitamente **después** de `UsePathBase` (si no, ASP.NET lo inserta al principio y no encuentra nada), y la cookie de sesión usa `Path=/aldo` para no viajar a las otras apps del dominio ni mezclarse con sus cookies (se comprobó: `Set-Cookie: ProyectoDisco.Auth=...; path=/aldo; samesite=lax; httponly`).
+
+`App:FrontendUrl` debe incluir el prefijo (`https://chobos.es/aldo`). Se le quita la barra final y se le añade la ruta: el callback de Discogs es `https://chobos.es/aldo/api/discogs/callback`, el perfil `.../aldo/profile` y el enlace de reset `.../aldo/reset-password?...`, sin dobles barras.
+
+### Cabeceras reenviadas (`Proxy:*`) e IP real
+
+Detrás del proxy, Kestrel ve todas las conexiones como venidas del proxy (su IP en la red Docker, o `127.0.0.1` sin Docker) por HTTP. nginx le cuenta la verdad en cabeceras `X-Forwarded-For` / `X-Forwarded-Proto` y el middleware `ForwardedHeaders` las aplica (`RemoteIpAddress` = IP real, `Request.Scheme` = `https`). Esto es lo que hace que el **límite de intentos** (particionado por `RemoteIpAddress`) cuente por visitante y no por proxy, y que la cookie sea `Secure` bajo HTTPS.
+
+**Riesgo:** cualquiera puede escribir esas cabeceras a mano. Por eso solo se hace caso si la conexión viene de un proxy **de confianza**: por defecto el loopback. Si se confiase en cualquiera, un atacante cambiaría la IP en cada petición y se saltaría el límite de intentos del login. Opciones:
+
+- `Proxy:KnownNetworks`: redes CIDR de confianza adicionales, separadas por coma (p. ej. `172.18.0.0/16`, la subred de la red Docker donde está el proxy; con Docker se usa la variable `PROXY_KNOWN_NETWORKS` del compose).
+- `Proxy:KnownProxies`: IPs concretas de confianza.
+- `Proxy:ClientIpHeader`: cabecera de la que sacar la IP del visitante; con Cloudflare, `CF-Connecting-IP` (X-Forwarded-For puede traer IPs de Cloudflare). Solo es fiable si no se puede llegar a nginx sin pasar por Cloudflare.
+
+**HTTPS y HSTS:** `App:UseHttpsRedirection=false` en producción (Cloudflare y nginx ya fuerzan HTTPS; Kestrel solo recibe HTTP por la red interna y sin puerto HTTPS configurado el middleware solo daría avisos). No se añade **HSTS** en la app: lo gestiona Cloudflare, y fijarlo desde una app afectaría a todo `chobos.es`.
+
+### Variables de entorno
+
+Formato `Seccion__Clave` (doble guion bajo = `:`). Los valores de entorno tienen prioridad sobre `appsettings*.json`. **Los secretos solo van aquí (o en el gestor de secretos del servidor), nunca en archivos del repositorio.**
+
+| Variable | Obligatoria | Ejemplo / valor | Para qué |
+|---|---|---|---|
+| `ASPNETCORE_ENVIRONMENT` | Sí | `Production` | Carga `appsettings.Production.json` y desactiva OpenAPI/Scalar y los endpoints de `/api/dev` |
+| `ASPNETCORE_URLS` | Sí | `http://+:8080` (Docker, ya en la imagen); `http://127.0.0.1:5080` sin Docker | Dirección de Kestrel |
+| `ConnectionStrings__Default` | Sí | `Host=...;Database=proyecto_disco;Username=...;Password=...` | Cadena de conexión a PostgreSQL (secreto) |
+| `Discogs__ConsumerKey` | Sí* | (de Discogs > Developers) | Autocompletar y OAuth (secreto). *Sin ella, Discogs responde 503 |
+| `Discogs__ConsumerSecret` | Sí* | (idem) | Idem (secreto) |
+| `Owner__Email` | No | `tu@email` | Dueño de los discos antiguos sin propietario |
+| `App__FrontendUrl` | Sí | `https://chobos.es/aldo` | URL pública, **con prefijo y sin barra final** (callback de Discogs, enlaces) |
+| `App__PathBase` | No | `/aldo` (por defecto en el json de producción); `""` para la raíz | Prefijo de la URL |
+| `App__UseHttpsRedirection` | No | `false` (por defecto en producción) | Redirección http -> https de la propia app |
+| `Proxy__ClientIpHeader` | No | `CF-Connecting-IP` | Cabecera con la IP real del visitante |
+| `Proxy__KnownNetworks` | No | `172.16.0.0/12` | Redes de proxies de confianza (además del loopback) |
+| `Proxy__KnownProxies` | No | `10.0.0.5` | IPs de proxies de confianza |
+| `Database__MigrateOnStartup` | No | `true` (por defecto en producción) | Aplica migraciones al arrancar |
+| `AllowedHosts` | No | `chobos.es` (por defecto `*`) | Hosts aceptados en la cabecera `Host` |
+
+**OpenAPI y Scalar** solo existen en Development: describen toda la API y no deben publicarse. En producción `/scalar` y `/openapi/v1.json` no se sirven (la primera, al no tener extensión, la atiende la SPA como cualquier ruta del frontend). **`DELETE /api/dev/test-users`** solo se registra en Development (comprobado: 404 en producción).
+
+### Migraciones al arrancar
+
+Con `Database:MigrateOnStartup=true` la API ejecuta `MigrateAsync()` antes de `app.Run()`. Los hosted services (como `OrphanDiscsStartupService`) no arrancan en `Build()` sino dentro de `app.Run()`, así que cuando consultan la BD las tablas ya existen. Se registra "Aplicando migraciones..." / "Migraciones aplicadas"; si no puede conectar o falla, se registra un error crítico y **el proceso termina con error** (no arranca con la BD a medias). En Development es `false`: se sigue usando `dotnet ef database update`. Si algún día hay varias réplicas, conviene migrar en un paso aparte.
+
+### Health check
+
+`GET /api/health` (sin sesión, sin datos sensibles): `200 {"status":"ok"}` si la BD responde, `503 {"status":"unhealthy"}` si no. Úsalo en el healthcheck de Docker, en systemd o en un monitor externo.
+
+### Frontend servido por la API
+
+Si existe `wwwroot/` junto al ejecutable, la API sirve el build de Vite: `index.html` para las rutas de la SPA (`/profile`...), **nunca** para `/api/...` (un `/api/loquesea` da 404 en JSON) ni para archivos con extensión que no existan. Caché: `/assets/*` (nombres con hash) `public, max-age=31536000, immutable`; `index.html`, `sw.js`, `registerSW.js` y `manifest.webmanifest` `no-cache` (si no, la PWA no se actualizaría). En desarrollo no hay `wwwroot` y todo sigue igual (Vite en el 5173).
+
+### Publicar
+
+Desde la raíz del repositorio:
+
+```powershell
+.\scripts\publish.ps1 -PathBase "/aldo" -Runtime linux-x64     # o linux-arm64 / win-x64
+# Por defecto: -PathBase "/" -Runtime linux-x64 -Output artifacts\publish
+```
+
+El script hace `npm ci` + `npm run build` (con `VITE_BASE_PATH=/aldo/`), publica la API con `dotnet publish -c Release -r <runtime> --self-contained false` y copia `frontend\dist` a `<Output>\wwwroot`. `artifacts/` y `backend/src/ProyectoDisco.Api/wwwroot/` están en `.gitignore`.
+
+**Framework-dependent vs self-contained:** la publicación es *framework-dependent*: solo contiene nuestro código y necesita el **runtime ASP.NET Core 10** instalado en el servidor (o una imagen Docker `mcr.microsoft.com/dotnet/aspnet:10.0`, que ya lo trae). Es pequeña y recibe los parches de .NET con el runtime del sistema. *Self-contained* (`--self-contained true`) incluye el runtime dentro (~70 MB) y no exige instalar nada, pero hay que republicar para recibir parches. Si el servidor es ARM (p. ej. Hetzner CAX) usa `linux-arm64`.
+
+Arranque sin Docker (ejemplo con systemd; el directorio de trabajo no importa, la config se busca junto al ejecutable):
+
+```
+ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS=http://127.0.0.1:5080 \
+App__FrontendUrl=https://chobos.es/aldo ConnectionStrings__Default=... \
+dotnet ProyectoDisco.Api.dll        # (o el ejecutable ./ProyectoDisco.Api)
+```
+
+### Proxy inverso (Nginx Proxy Manager)
+
+En el servidor real el proxy es un contenedor **Nginx Proxy Manager** que comparte la red Docker `iot_red_global` con la app (`proyecto-disco-app:8080`) y con el PostgreSQL compartido (`postgres_db`). Se configura una *Custom location* `/aldo/` que reenvía a `proyecto-disco-app:8080` **sin añadir ruta** (así se conserva el prefijo `/aldo`), y en Cloudflare una regla para **no cachear `/aldo/api/*`**. Los pasos completos, con las variables `PROXY_NETWORK`, `PROXY_KNOWN_NETWORKS` y `Proxy__ClientIpHeader=CF-Connecting-IP`, están en [`docs/despliegue.md`](../docs/despliegue.md).
+
+Si usas un nginx propio (p. ej. sin Docker, con `scripts/publish.ps1`), el requisito es el mismo: `proxy_pass` **sin barra final** para conservar `/aldo/`, y reenviar `X-Forwarded-For`, `X-Forwarded-Proto` y `CF-Connecting-IP`; añade la IP/red del proxy a `Proxy__KnownNetworks` o `Proxy__KnownProxies`.

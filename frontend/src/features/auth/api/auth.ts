@@ -12,18 +12,22 @@ import { authKeys } from "./keys"
 async function clearPrivateData(queryClient: QueryClient) {
   queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== authKeys.all[0] })
   if ("caches" in window) {
-    await Promise.all([caches.delete("api-discs"), caches.delete("api-stats")])
+    // Nombres actuales (con prefijo propio) y antiguos (PWA ya instalada con la versión anterior).
+    const names = ["proyecto-disco-api-discs", "proyecto-disco-api-stats", "api-discs", "api-stats"]
+    await Promise.all(names.map((name) => caches.delete(name)))
   }
 }
 
 // Último usuario verificado por el servidor. Permite abrir la PWA sin conexión: la colección está
 // en la caché del service worker (`api-discs`), pero `/api/auth/me` nunca se cachea (es la fuente de
 // verdad de la sesión), así que sin red no podríamos saber quién eres y RequireAuth te mandaría a /login.
-const LAST_USER_KEY = "pd.lastUser"
+// localStorage es por origen (no por ruta): el prefijo evita choques con otras apps del dominio.
+const LAST_USER_KEY = "proyecto-disco.lastUser"
+const OLD_LAST_USER_KEY = "pd.lastUser" // clave anterior: se lee como respaldo y se borra al escribir
 
 function readLastUser(): string | null {
   try {
-    return localStorage.getItem(LAST_USER_KEY)
+    return localStorage.getItem(LAST_USER_KEY) ?? localStorage.getItem(OLD_LAST_USER_KEY)
   } catch {
     return null // localStorage puede no estar disponible (modo privado, cuota…)
   }
@@ -33,6 +37,7 @@ function writeLastUser(email: string | null) {
   try {
     if (email) localStorage.setItem(LAST_USER_KEY, email)
     else localStorage.removeItem(LAST_USER_KEY)
+    localStorage.removeItem(OLD_LAST_USER_KEY) // migración: la clave antigua ya no se usa
   } catch {
     // Sin localStorage simplemente no hay modo sin conexión.
   }

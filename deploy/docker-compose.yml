@@ -1,0 +1,72 @@
+# docker-compose.yml de Proyecto Disco (se copia al servidor, a /srv/aldo, junto a un archivo .env).
+#
+# Docker Compose describe en un archivo los contenedores de una aplicacion y los levanta con un solo
+# comando ("docker compose up -d"). Aqui solo hay UNO: la aplicacion (app). No lleva base de datos propia:
+# usa el PostgreSQL 15 compartido del servidor (contenedor "postgres_db"), al que llega por la red del proxy.
+#
+# Las variables ${...} se rellenan con el archivo ".env" de esta misma carpeta (ver .env.example).
+# "${VAR:-valor}" significa: usa VAR y, si no existe, "valor".
+
+# Nombre del "proyecto" de Compose: prefija los nombres de redes y volumenes por defecto para no chocar
+# con las otras apps del servidor.
+name: proyecto-disco
+
+services:
+  # ---------------------------------------------------------------------------------------------
+  # Aplicacion (API + frontend)
+  # ---------------------------------------------------------------------------------------------
+  app:
+    # container_name fija el nombre del contenedor. Es importante: Nginx Proxy Manager reenviara el trafico
+    # de /aldo/ a "proyecto-disco-app:8080", y dentro de una red Docker los contenedores se encuentran por
+    # su nombre. (Contrapartida: no se pueden tener dos copias de este contenedor a la vez.)
+    container_name: proyecto-disco-app
+    # REGISTRO: servicio donde se guardan las imagenes (aqui GitHub Container Registry, ghcr.io).
+    # El tag (APP_TAG) elige la version: "latest" = la ultima de main; "sha-1a2b3c4" = una concreta
+    # (sirve para volver atras). GitHub Actions publica la imagen; aqui solo se descarga.
+    image: ghcr.io/aldo514/proyecto-disco:${APP_TAG:-latest}
+    restart: unless-stopped            # Se reinicia sola si falla o si se reinicia el servidor (salvo que la pares tu).
+    # Todas las variables del archivo .env (cadena de conexion, claves de Discogs...) entran en el contenedor.
+    env_file: .env
+    environment:
+      # Valores ligados a la red del proxy; tienen prioridad sobre .env.
+      # Proxy__KnownNetworks: redes de las que nos fiamos para leer las cabeceras X-Forwarded-*. Nginx
+      # Proxy Manager llega al contenedor desde su IP dentro de la red del proxy. Esa IP puede cambiar
+      # (si se recrea el contenedor), asi que se confia en TODA la subred de esa red en vez de en una IP.
+      # Sin confiar en ella la app ignoraria X-Forwarded-Proto y CF-Connecting-IP: todos los visitantes
+      # compartirian IP en el limite de intentos del login. Formato: CIDR separados por coma (ver Program.cs).
+      # Contrapartida: cualquier otro contenedor de esa red podria falsear esas cabeceras.
+      Proxy__KnownNetworks: ${PROXY_KNOWN_NETWORKS:-172.18.0.0/16}
+      # Con Cloudflare delante, la IP real del visitante viene en CF-Connecting-IP.
+      Proxy__ClientIpHeader: CF-Connecting-IP
+      # La conexion a PostgreSQL (ConnectionStrings__Default, en .env) usa el NOMBRE del contenedor de la
+      # base de datos (Host=postgres_db): funciona porque postgres_db esta en esta misma red (ver abajo).
+    # SIN "ports:": el contenedor NO publica ningun puerto en el servidor. Solo se llega a el por la red
+    # Docker del proxy (proyecto-disco-app:8080). Asi nadie puede entrar por IP:puerto saltandose
+    # Cloudflare y Nginx Proxy Manager (ademas, Docker se salta el firewall tipo ufw al publicar puertos).
+    healthcheck:
+      # wget viene en la imagen alpine. Comprueba /aldo/api/health (200 solo si la app y la BD responden;
+      # wget falla con 503). Si cambias App__PathBase, cambia tambien esta ruta.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/aldo/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s                # Margen para las migraciones del primer arranque.
+    mem_limit: 512m                    # Tope de RAM: si se pasa, Docker mata este contenedor y no al resto del servidor.
+    security_opt:
+      - no-new-privileges:true         # Los procesos del contenedor no pueden ganar privilegios extra.
+    logging:
+      # Los logs de cada contenedor se guardan en disco; sin rotacion crecen sin limite.
+      driver: json-file
+      options:
+        max-size: "10m"                # Cada archivo de log: maximo 10 MB...
+        max-file: "3"                  # ...y se conservan 3 (30 MB como maximo).
+    networks:
+      - proxy
+
+# RED EXTERNA: no la crea este archivo; ya existe en el servidor (la usan Nginx Proxy Manager y, si esta
+# conectado, postgres_db). Al unirnos a ella, el proxy ve a "proyecto-disco-app" y la app ve a "postgres_db".
+# El nombre real de la red se configura con PROXY_NETWORK en .env (por defecto iot_red_global).
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:-iot_red_global}
