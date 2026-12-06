@@ -20,6 +20,9 @@ public static class DiscEndpoints
 
         group.MapGet("/", GetAll);
         group.MapGet("/genres", GetGenres);
+        group.MapGet("/marquee", GetMarquee).ProducesValidationProblem();
+        // Endpoints de solo lectura de la ficha de un disco (listado de pistas, relacionados, vecinos).
+        group.MapDiscDetailEndpoints();
         group.MapGet("/{id:int}", GetById).WithName("GetDiscById");
         group.MapPost("/", Create).ProducesValidationProblem();
         group.MapPut("/{id:int}", Update).ProducesValidationProblem();
@@ -31,14 +34,12 @@ public static class DiscEndpoints
 
     private static readonly string[] ValidSorts = ["artist", "title", "year", "-year", "recent", "price", "priority"];
 
-    // GET /api/discs?search=&format=&condition=&genre=&sort=&page=&pageSize=
-    // [AsParameters] agrupa los parámetros de la query string en un único record.
-    // AsNoTracking: solo leemos, así que EF no necesita vigilar cambios en los objetos (más rápido).
-    private static async Task<Results<Ok<PagedResponse<DiscResponse>>, ValidationProblem>> GetAll(
-        [AsParameters] DiscListQuery q, ClaimsPrincipal user, AppDbContext db)
+    // Valida los parámetros de filtro/orden y compone la consulta del listado (aún sin ejecutar).
+    // Lo usan GET /api/discs y GET /api/discs/{id}/neighbors. orcedStatus (neighbors) fija el estado
+    // del propio disco e ignora q.Status. Si hay errores devuelve Query = null y el diccionario relleno.
+    internal static (IQueryable<Disc>? Query, Dictionary<string, string[]> Errors, DiscStatus Status) BuildListQuery(
+        DiscListQuery q, string userId, AppDbContext db, DiscStatus? forcedStatus = null)
     {
-        var userId = user.GetUserId();
-
         // Validación manual de los parámetros de la query.
         var errors = new Dictionary<string, string[]>();
         var sort = (q.Sort ?? "artist").ToLowerInvariant();
@@ -66,12 +67,9 @@ public static class DiscEndpoints
             if (Enum.TryParse<DiscCondition>(q.Condition, ignoreCase: true, out var c) && Enum.IsDefined(c)) condition = c;
             else errors["condition"] = [$"Valor no válido. Valores permitidos: {string.Join(", ", Enum.GetNames<DiscCondition>())}."];
         }
-        if (q.Page < 1)
-            errors["page"] = ["Debe ser 1 o mayor."];
-        if (q.PageSize is < 1 or > 100)
-            errors["pageSize"] = ["Debe estar entre 1 y 100."];
+        if (forcedStatus is not null) status = forcedStatus.Value;
         if (errors.Count > 0)
-            return TypedResults.ValidationProblem(errors);
+            return (null, errors, status);
 
         // IQueryable: la consulta se va componiendo y no se ejecuta hasta ToListAsync/CountAsync.
         // Siempre se parte de los discos del usuario autenticado.
@@ -112,6 +110,26 @@ public static class DiscEndpoints
             _ => query.OrderBy(d => d.Artist).ThenBy(d => d.Year).ThenBy(d => d.Id)
         };
 
+        return (query, errors, status);
+    }
+
+    // GET /api/discs?search=&format=&condition=&genre=&sort=&page=&pageSize=
+    // [AsParameters] agrupa los parámetros de la query string en un único record.
+    // AsNoTracking: solo leemos, así que EF no necesita vigilar cambios en los objetos (más rápido).
+    private static async Task<Results<Ok<PagedResponse<DiscResponse>>, ValidationProblem>> GetAll(
+        [AsParameters] DiscListQuery q, ClaimsPrincipal user, AppDbContext db)
+    {
+        var userId = user.GetUserId();
+
+        // La validación y la construcción de la consulta (filtros + orden) están en BuildListQuery,
+        // compartido con GET /api/discs/{id}/neighbors para que ambos filtren y ordenen igual.
+        var (query, errors, _) = BuildListQuery(q, userId, db);
+        if (q.Page < 1)
+            errors["page"] = ["Debe ser 1 o mayor."];
+        if (q.PageSize is < 1 or > 100)
+            errors["pageSize"] = ["Debe estar entre 1 y 100."];
+        if (errors.Count > 0 || query is null)
+            return TypedResults.ValidationProblem(errors);
         // Primero contamos el total (con filtros), luego pedimos solo la página: Skip/Take = OFFSET/LIMIT.
         var totalCount = await query.CountAsync();
         var items = await query
@@ -122,6 +140,31 @@ public static class DiscEndpoints
 
         var totalPages = (int)Math.Ceiling(totalCount / (double)q.PageSize);
         return TypedResults.Ok(new PagedResponse<DiscResponse>(items, q.Page, q.PageSize, totalCount, totalPages));
+    }
+
+    // GET /api/discs/marquee?count=20: artista y título de discos Owned del usuario, en orden aleatorio.
+    // EF.Functions.Random() se traduce a la función random() de PostgreSQL, así que el sorteo y el
+    // LIMIT (Take) los hace la base de datos y no se cargan todos los discos en memoria.
+    private static async Task<Results<Ok<DiscMarqueeItem[]>, ValidationProblem>> GetMarquee(
+        ClaimsPrincipal user, AppDbContext db, int count = 20)
+    {
+        if (count is < 1 or > 50)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["count"] = ["Debe estar entre 1 y 50."]
+            });
+        }
+
+        var userId = user.GetUserId();
+        var items = await db.Discs
+            .AsNoTracking()
+            .Where(d => d.UserId == userId && d.Status == DiscStatus.Owned)
+            .OrderBy(_ => EF.Functions.Random())
+            .Take(count)
+            .Select(d => new DiscMarqueeItem(d.Artist, d.Title))
+            .ToArrayAsync();
+        return TypedResults.Ok(items);
     }
 
     // GET /api/discs/genres?status=: géneros distintos para el desplegable de filtros, de la colección

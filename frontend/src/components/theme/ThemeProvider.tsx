@@ -21,6 +21,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const apply = () => {
       const isDark = theme === "dark" || (theme === "system" && media.matches)
       document.documentElement.classList.toggle("dark", isDark)
+      // <meta name="theme-color"> tiñe la barra del navegador/PWA. En index.html hay dos (con
+      // `media`, según el tema del sistema); aquí se fijan ambas al fondo activo para que
+      // también valga cuando el usuario elige un tema distinto al del sistema.
+      const color = isDark ? "#0b0b0a" : "#f4f1ea"
+      document
+        .querySelectorAll('meta[name="theme-color"]')
+        .forEach((meta) => meta.setAttribute("content", color))
     }
     apply()
     // En modo "sistema" reaccionamos si el usuario cambia el tema del sistema operativo.

@@ -35,4 +35,6 @@ Las tareas concretas de cada fase se gestionan como *issues* en GitHub y en el t
 ## Fase 4: Calidad y despliegue
 - [ ] Tests de backend (xUnit) y frontend (Vitest, Playwright)
 - [ ] CI con GitHub Actions (en curso: workflows `ci.yml` y `docker.yml` escritos; falta verlos en verde en GitHub)
-- [ ] Despliegue público en `chobos.es/aldo` (en curso: `Dockerfile`, `deploy/` y `docs/despliegue.md` adaptados a Nginx Proxy Manager y al PostgreSQL 15 del amigo; faltan la base de datos, la *Custom location*, el usuario SSH, los secrets y la primera publicación)
+- [x] Despliegue público en https://chobos.es/aldo/ (Docker en el VPS del amigo, detrás de Nginx Proxy Manager y Cloudflare, con su PostgreSQL 15)
+- [ ] Despliegue automático al fusionar en `main` (preparado: `deploy.sh` y clave SSH restringida; falta el usuario en el servidor y los secrets)
+- [ ] Migrar la colección local al servidor

@@ -3,7 +3,7 @@ import { api } from "@/api/client"
 import { ApiError, toApiError } from "@/api/errors"
 import type { DiscStatus } from "@/api/types"
 import type { DiscFilters } from "./filters"
-import { discKeys } from "./keys"
+import { discKeys, type NeighborParams } from "./keys"
 
 // Listado paginado. `placeholderData: keepPreviousData` mantiene la página anterior en pantalla
 // mientras llega la nueva, así la paginación no parpadea.
@@ -91,5 +91,64 @@ export function useMetadataSearch(query: string) {
       }
       return data
     },
+  })
+}
+
+// Tracklist (viene de Discogs a través del backend). Cambia poco: caché larga y sin reintentos
+// (un 503 = Discogs no responde; la ficha lo muestra como línea discreta).
+export function useTracklist(id: number) {
+  return useQuery({
+    queryKey: discKeys.tracklist(id),
+    enabled: Number.isFinite(id),
+    staleTime: 60 * 60_000,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const { data, response } = await api.GET("/api/discs/{id}/tracklist", {
+        params: { path: { id } },
+        signal,
+      })
+      if (!data) throw new ApiError("Discogs no responde", response.status)
+      return data
+    },
+  })
+}
+
+// Datos curiosos y otros discos del mismo artista.
+export function useRelated(id: number) {
+  return useQuery({
+    queryKey: discKeys.related(id),
+    enabled: Number.isFinite(id),
+    queryFn: async ({ signal }) => {
+      const { data, error, response } = await api.GET("/api/discs/{id}/related", {
+        params: { path: { id } },
+        signal,
+      })
+      if (!data) throw toApiError(error, response, "No se pudieron cargar los datos relacionados")
+      return data
+    },
+  })
+}
+
+// Opciones de la consulta de vecinos (anterior/siguiente) con los filtros de la lista.
+// Se separan del hook para reutilizarlas en `queryClient.prefetchQuery`.
+export function neighborsQueryOptions(id: number, params: NeighborParams) {
+  return {
+    queryKey: discKeys.neighbors(id, params),
+    queryFn: async ({ signal }: { signal?: AbortSignal }) => {
+      const { data, error, response } = await api.GET("/api/discs/{id}/neighbors", {
+        params: { path: { id }, query: params },
+        signal,
+      })
+      if (!data) throw toApiError(error, response, "No se pudo cargar la navegación")
+      return data
+    },
+  }
+}
+
+export function useNeighbors(id: number, params: NeighborParams) {
+  return useQuery({
+    ...neighborsQueryOptions(id, params),
+    enabled: Number.isFinite(id),
+    retry: false,
   })
 }

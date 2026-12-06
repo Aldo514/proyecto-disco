@@ -1,4 +1,3 @@
-import { ChevronLeft, ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { getPageItems } from "@/lib/pagination"
 
@@ -8,23 +7,24 @@ interface PaginationProps {
   onPageChange: (page: number) => void
 }
 
-// Paginación numérica: Anterior, números con "…" y Siguiente. No pinta nada si solo hay una página.
-// En móvil "Anterior/Siguiente" quedan solo con el icono (el texto sigue disponible para lectores
-// de pantalla mediante aria-label) para que todo quepa en 375 px.
+// Paginación en texto: `‹ [1] 2 3 … 21 ›`. La página actual va entre corchetes y en negrita
+// media; el resto son botones ghost en mono. No pinta nada si solo hay una página.
 export function Pagination({ page, totalPages, onPageChange }: PaginationProps) {
   if (totalPages <= 1) return null
 
   return (
-    <nav aria-label="Paginación" className="flex items-center justify-center gap-1 pt-2">
+    <nav
+      aria-label="Paginación"
+      className="flex flex-wrap items-center justify-center gap-0.5 pt-2 font-mono text-sm"
+    >
       <Button
-        variant="outline"
+        variant="ghost"
+        size="icon"
         aria-label="Página anterior"
-        className="max-sm:size-8 max-sm:px-0"
         disabled={page <= 1}
         onClick={() => onPageChange(page - 1)}
       >
-        <ChevronLeft />
-        <span className="max-sm:hidden">Anterior</span>
+        ‹
       </Button>
 
       {getPageItems(page, totalPages).map((item) =>
@@ -35,27 +35,26 @@ export function Pagination({ page, totalPages, onPageChange }: PaginationProps) 
         ) : (
           <Button
             key={item}
-            variant={item === page ? "default" : "outline"}
+            variant="ghost"
             size="icon"
             aria-label={`Página ${item}`}
             aria-current={item === page ? "page" : undefined}
-            className="tabular-nums"
+            className={item === page ? "font-medium tabular-nums" : "tabular-nums text-muted-foreground"}
             onClick={() => item !== page && onPageChange(item)}
           >
-            {item}
+            {item === page ? `[${item}]` : item}
           </Button>
         ),
       )}
 
       <Button
-        variant="outline"
+        variant="ghost"
+        size="icon"
         aria-label="Página siguiente"
-        className="max-sm:size-8 max-sm:px-0"
         disabled={page >= totalPages}
         onClick={() => onPageChange(page + 1)}
       >
-        <span className="max-sm:hidden">Siguiente</span>
-        <ChevronRight />
+        ›
       </Button>
     </nav>
   )

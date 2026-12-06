@@ -2,30 +2,37 @@
 // distinto (inicio/fin) para poder usarlos como `key` en React.
 export type PageItem = number | "gap-start" | "gap-end"
 
+// Tamaño del bloque de páginas visibles.
+const BLOCK_SIZE = 4
+
 // Calcula qué botones mostrar (función pura: misma entrada, misma salida, fácil de probar).
-// Reglas:
-//  - Hasta 7 páginas: todas.
-//  - Siempre la primera y la última, la actual y sus vecinas.
-//  - Cerca del principio (actual <= 3) se muestran las 3 primeras: `1 2 3 … 12`; simétrico al final.
-//  - Entre bloques va "…", pero si el hueco es de una sola página se muestra su número.
+// Las páginas se agrupan en bloques fijos de 4: 1-4, 5-8, 9-12… El bloque de la página actual
+// es: inicio = floor((actual - 1) / 4) * 4 + 1, fin = inicio + 3 (recortado al total).
+// Se muestra: la primera página (si no está en el bloque) + "…" si hay hueco, el bloque,
+// y "…" + la última página (si no está en el bloque).
+//
+// Ejemplos con 21 páginas:
+//   actual 1..4  -> 1 2 3 4 … 21
+//   actual 6     -> 1 … 5 6 7 8 … 21
+//   actual 17    -> 1 … 17 18 19 20 21        (la última cae dentro del bloque)
+//   actual 21    -> 1 … 21                    (bloque de una sola página)
+// Con 5 páginas o menos se muestran todas.
 export function getPageItems(current: number, total: number): PageItem[] {
-  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
+  if (total <= 5) return Array.from({ length: total }, (_, i) => i + 1)
 
   const page = Math.min(Math.max(current, 1), total)
-  const wanted = new Set([1, total, page - 1, page, page + 1])
-  if (page <= 3) for (let p = 1; p <= 3; p++) wanted.add(p)
-  if (page >= total - 2) for (let p = total - 2; p <= total; p++) wanted.add(p)
-
-  const pages = [...wanted].filter((p) => p >= 1 && p <= total).sort((a, b) => a - b)
+  const start = Math.floor((page - 1) / BLOCK_SIZE) * BLOCK_SIZE + 1
+  const end = Math.min(start + BLOCK_SIZE - 1, total)
 
   const items: PageItem[] = []
-  pages.forEach((p, i) => {
-    const prev = pages[i - 1]
-    if (prev !== undefined) {
-      if (p - prev === 2) items.push(prev + 1) // hueco de una página: mejor el número que "…"
-      else if (p - prev > 2) items.push(prev === 1 ? "gap-start" : "gap-end")
-    }
-    items.push(p)
-  })
+  if (start > 1) {
+    items.push(1)
+    if (start > 2) items.push("gap-start")
+  }
+  for (let p = start; p <= end; p++) items.push(p)
+  if (end < total) {
+    if (end < total - 1) items.push("gap-end")
+    items.push(total)
+  }
   return items
 }

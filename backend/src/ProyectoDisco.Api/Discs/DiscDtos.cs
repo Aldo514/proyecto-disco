@@ -8,6 +8,9 @@ namespace ProyectoDisco.Api.Discs;
 // Separarlos de la entidad evita exponer campos internos y que el cliente pueda fijar Id o CreatedAt.
 // "record" = clase inmutable con igualdad por valor, ideal para datos que solo viajan.
 
+// Versión mínima de un disco para la banda decorativa del frontend: solo artista y título.
+public record DiscMarqueeItem(string Artist, string Title);
+
 public record DiscResponse(
     int Id,
     string Title,

@@ -1,5 +1,5 @@
-import { ArrowLeft, ExternalLink, Pencil, Trash2 } from "lucide-react"
-import { Link, useNavigate, useParams } from "react-router"
+import { ExternalLink, Pencil, Trash2 } from "lucide-react"
+import { Link, useLocation, useNavigate, useParams } from "react-router"
 import { toast } from "sonner"
 import { ApiError, errorMessage } from "@/api/errors"
 import {
@@ -16,16 +16,25 @@ import {
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useDeleteDisc } from "../api/mutations"
-import { useDisc } from "../api/queries"
+import { useDisc, useRelated } from "../api/queries"
 import { AcquireButton } from "../components/AcquireDialog"
 import { DiscCover } from "../components/DiscCover"
-import { PriorityBadge } from "../components/PriorityBadge"
-import { conditionLabels, formatDate, formatLabels, formatPrice, statusLabels } from "../labels"
+import { DiscFacts } from "../components/DiscFacts"
+import { DiscNavBar } from "../components/DiscNavBar"
+import { DiscNfo } from "../components/DiscNfo"
+import { DiscTracklist } from "../components/DiscTracklist"
+import { MoreFromArtist } from "../components/MoreFromArtist"
+import { readListSearch } from "../navigation"
+import "../components/effects.css" // keyframes del cursor parpadeante (DiscFacts)
 
 export function DiscDetailPage() {
   const id = Number(useParams().id)
   const navigate = useNavigate()
+  // Contexto de la lista de origen (query de filtros/orden), pasado en el state del enlace.
+  // Si se entra directo (sin state) queda "" = filtros por defecto.
+  const listSearch = readListSearch(useLocation().state)
   const { data: disc, isPending, isError, error, refetch } = useDisc(id)
+  const { data: related } = useRelated(id)
   const deleteDisc = useDeleteDisc()
 
   if (isPending) {
@@ -44,36 +53,25 @@ export function DiscDetailPage() {
   if (isError) {
     const notFound = error instanceof ApiError && error.status === 404
     return (
-      <div className="py-16 text-center">
+      <div className="py-16 text-center font-mono">
         <h1 className="text-2xl font-semibold tracking-tight">
-          {notFound ? "Disco no encontrado" : "No se pudo cargar el disco"}
+          {notFound ? "disco no encontrado" : "no se pudo cargar el disco"}
         </h1>
         {!notFound && (
-          <Button variant="outline" className="mt-4 mr-2" onClick={() => refetch()}>
-            Reintentar
+          <Button variant="outline" className="mt-4 mr-2 font-mono" onClick={() => refetch()}>
+            reintentar
           </Button>
         )}
         <Link to="/" className="mt-4 inline-block text-primary underline-offset-4 hover:underline">
-          Volver a la colección
+          ‹ colección
         </Link>
       </div>
     )
   }
 
   const wanted = disc.status === "Wanted"
-  // "Volver" lleva a la lista a la que pertenece el disco.
-  const backTo = wanted ? "/wishlist" : "/"
-
-  const facts: [string, string | number | null | undefined][] = [
-    ["Lista", statusLabels[disc.status]],
-    ["Año", disc.year],
-    ["Formato", formatLabels[disc.format]],
-    ["Estado", conditionLabels[disc.condition]],
-    ["Género", disc.genre],
-    ["Sello", disc.label],
-    ["Precio", formatPrice(disc.price)],
-    ["Fecha de compra", formatDate(disc.purchaseDate)],
-  ]
+  // Tras borrar se vuelve a la lista a la que pertenecía el disco (con sus filtros).
+  const backTo = `${wanted ? "/wishlist" : "/"}${listSearch}`
 
   async function handleDelete() {
     try {
@@ -86,90 +84,88 @@ export function DiscDetailPage() {
   }
 
   return (
-    <div className="space-y-4">
-      <Link
-        to={backTo}
-        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-      >
-        <ArrowLeft className="size-4" aria-hidden />
-        {wanted ? "Lista de deseos" : "Colección"}
-      </Link>
-    <article className="grid gap-6 md:grid-cols-[320px_1fr] md:gap-10">
-      <DiscCover
-        coverUrl={disc.coverUrl}
-        title={disc.title}
-        artist={disc.artist}
-        className="max-w-sm shadow-md ring-1 ring-foreground/10 md:max-w-none"
-      />
-      <div>
-        <h1 className="text-3xl font-semibold tracking-tight">{disc.title}</h1>
-        <p className="mt-1 text-lg text-muted-foreground">{disc.artist}</p>
-        {wanted && disc.priority && <PriorityBadge priority={disc.priority} className="mt-3" />}
+    <div className="space-y-6">
+      <DiscNavBar discId={id} wanted={wanted} listSearch={listSearch} />
 
-        <dl className="mt-6 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
-          {facts.map(
-            ([label, value]) =>
-              value != null && value !== "" && (
-                <div key={label} className="contents">
-                  <dt className="text-muted-foreground">{label}</dt>
-                  <dd>{value}</dd>
-                </div>
-              ),
-          )}
-        </dl>
-
-        {disc.notes && (
-          <div className="mt-6">
-            <h2 className="text-sm font-medium text-muted-foreground">Notas</h2>
-            <p className="mt-1 whitespace-pre-wrap">{disc.notes}</p>
+      <article className="grid min-w-0 gap-6 md:grid-cols-[320px_minmax(0,1fr)] md:gap-10">
+        {/* Columna izquierda: portada grande (recta) y acciones debajo. */}
+        <div className="space-y-4">
+          <DiscCover
+            coverUrl={disc.coverUrl}
+            title={disc.title}
+            artist={disc.artist}
+            className="max-w-sm border border-border md:max-w-none"
+          />
+          <div className="flex flex-wrap gap-2">
+            {wanted && <AcquireButton disc={disc} size="default" />}
+            <Link to={`/discs/${id}/edit`} className={buttonVariants()}>
+              <Pencil />
+              Editar
+            </Link>
+            <AlertDialog>
+              <AlertDialogTrigger render={<Button variant="destructive" />}>
+                <Trash2 />
+                Borrar
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>¿Borrar este disco?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Se eliminará «{disc.title}» de {disc.artist} de tu{" "}
+                    {wanted ? "lista de deseos" : "colección"}. Esta acción no se puede deshacer.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                  <AlertDialogAction
+                    variant="destructive"
+                    disabled={deleteDisc.isPending}
+                    onClick={handleDelete}
+                  >
+                    {deleteDisc.isPending ? "Borrando…" : "Borrar"}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           </div>
-        )}
-
-        {disc.discogsReleaseId != null && (
-          <a
-            href={`https://www.discogs.com/release/${disc.discogsReleaseId}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-6 inline-flex items-center gap-1.5 text-sm text-primary underline-offset-4 hover:underline"
-          >
-            Ver en Discogs
-            <ExternalLink className="size-3.5" aria-hidden />
-          </a>
-        )}
-
-        <div className="mt-8 flex flex-wrap gap-2">
-          {wanted && <AcquireButton disc={disc} size="default" />}
-          <Link to={`/discs/${id}/edit`} className={buttonVariants()}>
-            <Pencil />
-            Editar
-          </Link>
-          <AlertDialog>
-            <AlertDialogTrigger render={<Button variant="destructive" />}>
-              <Trash2 />
-              Borrar
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>¿Borrar este disco?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  Se eliminará «{disc.title}» de {disc.artist} de tu {wanted ? "lista de deseos" : "colección"}. Esta acción no se puede deshacer.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                <AlertDialogAction
-                  variant="destructive"
-                  disabled={deleteDisc.isPending}
-                  onClick={handleDelete}
-                >
-                  {deleteDisc.isPending ? "Borrando…" : "Borrar"}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
         </div>
-      </div>
-    </article>
+
+        {/* Columna derecha: título, ficha NFO, notas, canciones y datos curiosos. */}
+        <div className="min-w-0 space-y-6">
+          <h1 className="font-mono text-2xl font-semibold tracking-tight break-words">
+            {disc.title}
+          </h1>
+
+          <DiscNfo disc={disc} />
+
+          {disc.notes && (
+            <section className="font-mono text-sm">
+              <h2 className="text-muted-foreground">notas</h2>
+              <p className="mt-1 whitespace-pre-wrap">{disc.notes}</p>
+            </section>
+          )}
+
+          {disc.discogsReleaseId != null && (
+            <a
+              href={`https://www.discogs.com/release/${disc.discogsReleaseId}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 font-mono text-sm text-primary underline-offset-4 hover:underline"
+            >
+              ver en discogs
+              <ExternalLink className="size-3.5" aria-hidden />
+            </a>
+          )}
+
+          <DiscTracklist discId={id} artist={disc.artist} hasDiscogs={disc.discogsReleaseId != null} />
+
+          {related && <DiscFacts related={related} artist={disc.artist} wanted={wanted} />}
+        </div>
+      </article>
+
+      {related && (
+        <MoreFromArtist artist={disc.artist} discs={related.sameArtist} listSearch={listSearch} />
+      )}
     </div>
   )
 }

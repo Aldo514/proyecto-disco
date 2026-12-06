@@ -1,5 +1,6 @@
-import { Disc3 } from "lucide-react"
 import type { ReactNode } from "react"
+import { AsciiLogo } from "@/components/brand/AsciiLogo"
+
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 
 interface AuthShellProps {
@@ -10,13 +11,17 @@ interface AuthShellProps {
   footer?: ReactNode
 }
 
-// Marco común de las páginas públicas: logo + tarjeta centrada.
+// Marco común de las páginas públicas: logo y tarjeta centrada.
 export function AuthShell({ title, description, children, footer }: AuthShellProps) {
   return (
-    <div className="mx-auto flex w-full max-w-sm flex-col gap-4 py-6 sm:py-12">
-      <div className="flex items-center justify-center gap-2 font-semibold tracking-tight">
-        <Disc3 className="size-7 text-primary" aria-hidden />
-        <span className="text-xl">Proyecto Disco</span>
+    <div className="mx-auto flex w-full max-w-sm flex-col gap-4 py-6 sm:max-w-md sm:py-12">
+
+      <div className="flex justify-center">
+        {/* En pantallas estrechas, el texto en la fuente display en lugar del logo ASCII. */}
+        <span role="img" aria-label="Proyecto Disco" className="font-display text-4xl leading-none sm:hidden">
+          proyecto disco
+        </span>
+        <AsciiLogo size="lg" className="hidden sm:block" />
       </div>
       <Card>
         <CardHeader>

@@ -51,6 +51,17 @@ public class DiscogsClient
             ct);
     }
 
+    // (a2) Un release concreto (lista de pistas incluida), también con las credenciales de la app.
+    // Lanza HttpRequestException con StatusCode NotFound si el release no existe.
+    public Task<DiscogsReleaseResponse> GetReleaseAsync(int releaseId, CancellationToken ct)
+    {
+        if (!_options.HasAppCredentials) throw new DiscogsNotConfiguredException();
+        return GetAsync<DiscogsReleaseResponse>(
+            $"releases/{releaseId}",
+            new AuthenticationHeaderValue("Discogs", $"key={_options.ConsumerKey}, secret={_options.ConsumerSecret}"),
+            ct);
+    }
+
     // (b) Colección del usuario, firmada con SU access token. Un 401 significa que revocó el acceso.
     public async Task<DiscogsCollectionResponse> GetCollectionPageAsync(
         DiscogsUserCredentials credentials, int page, CancellationToken ct)
@@ -106,6 +117,25 @@ public sealed record DiscogsSearchResult(
     [property: JsonPropertyName("genre")] List<string>? Genre,
     [property: JsonPropertyName("format")] List<string>? Format,
     [property: JsonPropertyName("cover_image")] string? CoverImage);
+
+public sealed record DiscogsReleaseResponse(
+    [property: JsonPropertyName("tracklist")] List<DiscogsTrack>? Tracklist,
+    [property: JsonPropertyName("videos")] List<DiscogsVideo>? Videos);
+
+// Vídeo enlazado en el release (casi siempre de YouTube). `duration` va en segundos.
+public sealed record DiscogsVideo(
+    [property: JsonPropertyName("uri")] string? Uri,
+    [property: JsonPropertyName("title")] string? Title,
+    [property: JsonPropertyName("duration")] int? Duration,
+    [property: JsonPropertyName("embed")] bool? Embed);
+
+// 	ype_ es "track", "heading" (encabezado de cara) o "index" (pista con sub-pistas).
+public sealed record DiscogsTrack(
+    [property: JsonPropertyName("position")] string? Position,
+    [property: JsonPropertyName("type_")] string? Type,
+    [property: JsonPropertyName("title")] string? Title,
+    [property: JsonPropertyName("duration")] string? Duration,
+    [property: JsonPropertyName("sub_tracks")] List<DiscogsTrack>? SubTracks);
 
 public sealed record DiscogsCollectionResponse(
     [property: JsonPropertyName("pagination")] DiscogsPagination? Pagination,
