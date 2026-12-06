@@ -1,13 +1,16 @@
-import { Disc3 } from "lucide-react"
 import { useState } from "react"
 import { cn } from "@/lib/utils"
 
-// Hash sencillo (djb2) de un texto a un número: el mismo texto da siempre el mismo tono.
-function hueFromText(text: string) {
+// Hash sencillo (djb2) de un texto a un número: el mismo texto da siempre el mismo color.
+function hashText(text: string) {
   let hash = 5381
   for (const char of text) hash = (hash * 33) ^ char.charCodeAt(0)
-  return Math.abs(hash) % 360
+  return Math.abs(hash)
 }
+
+// Paleta de tokens del tema (--chart-1..5). Las clases se escriben completas (no se construyen
+// con plantillas) para que Tailwind las detecte al compilar.
+const PALETTE = ["bg-chart-1", "bg-chart-2", "bg-chart-3", "bg-chart-4", "bg-chart-5"] as const
 
 function initialsFrom(text: string) {
   const words = text.split(/\s+/).filter(Boolean)
@@ -22,36 +25,33 @@ interface DiscCoverProps {
   title: string
   artist: string
   className?: string
+  /** "sm" para miniaturas (p. ej. 32 px en la lista): iniciales pequeñas. */
+  size?: "md" | "sm"
 }
 
 // Portada cuadrada. Si no hay URL o la imagen falla (p. ej. 404 de coverartarchive),
-// muestra un degradado generado a partir del artista/título, un icono de disco e iniciales.
+// muestra un color plano (elegido por hash del artista/título) con las iniciales en mono.
 // Mientras la imagen remota carga, el fallback se ve debajo y la imagen aparece con un fundido.
-export function DiscCover({ coverUrl, title, artist, className }: DiscCoverProps) {
+export function DiscCover({ coverUrl, title, artist, className, size = "md" }: DiscCoverProps) {
   // Guardamos qué URL falló/cargó (y no un booleano): si cambia la URL, se vuelve a intentar.
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null)
   const showImage = !!coverUrl && failedUrl !== coverUrl
   const loaded = showImage && loadedUrl === coverUrl
 
-  const seed = `${artist} ${title}`
-  const hue = hueFromText(seed)
+  const color = PALETTE[hashText(`${artist} ${title}`) % PALETTE.length]
   const fallback = (
     <div
       role={showImage ? undefined : "img"}
       aria-label={showImage ? undefined : `Sin portada: ${title} de ${artist}`}
       aria-hidden={showImage ? true : undefined}
-      style={{
-        backgroundImage: `linear-gradient(135deg, oklch(0.72 0.07 ${hue}), oklch(0.5 0.09 ${(hue + 40) % 360}))`,
-      }}
       className={cn(
-        "relative flex size-full items-center justify-center overflow-hidden rounded-lg text-white/90",
+        "flex size-full items-center justify-center overflow-hidden font-mono font-medium text-background",
+        size === "sm" ? "text-[10px]" : "text-2xl tracking-wider",
+        color,
       )}
     >
-      <Disc3 className="absolute size-3/4 text-white/15" aria-hidden />
-      <span className="relative text-2xl font-semibold tracking-wide drop-shadow-sm">
-        {initialsFrom(artist || title)}
-      </span>
+      {initialsFrom(artist || title)}
     </div>
   )
 
@@ -68,7 +68,7 @@ export function DiscCover({ coverUrl, title, artist, className }: DiscCoverProps
           onLoad={() => setLoadedUrl(coverUrl)}
           onError={() => setFailedUrl(coverUrl)}
           className={cn(
-            "absolute inset-0 size-full rounded-lg object-cover transition-opacity duration-300",
+            "absolute inset-0 size-full object-cover transition-opacity duration-300",
             loaded ? "opacity-100" : "opacity-0",
           )}
         />

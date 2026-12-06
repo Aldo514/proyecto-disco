@@ -21,7 +21,7 @@ const truncate = (text: string, max: number) => (text.length > max ? `${text.sli
 // `config` y hace que el gráfico se adapte al ancho disponible. El color es el acento del tema
 // (`--primary`, ámbar), que ya tiene versión clara y oscura.
 export function CountBarChart({ data, valueLabel, layout }: Props) {
-  const config = { value: { label: valueLabel, color: "var(--primary)" } } satisfies ChartConfig
+  const config = { value: { label: valueLabel, color: "var(--chart-1)" } } satisfies ChartConfig
   const horizontal = layout === "horizontal"
   const tick = { fontSize: 12, fill: "var(--muted-foreground)" }
   // En horizontal cada barra necesita ~30 px; en vertical, una altura fija.
@@ -87,7 +87,7 @@ export function CountBarChart({ data, valueLabel, layout }: Props) {
             />
           }
         />
-        <Bar dataKey="value" fill="var(--color-value)" radius={horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0]} />
+        <Bar dataKey="value" fill="var(--color-value)" radius={0} />
       </BarChart>
     </ChartContainer>
   )

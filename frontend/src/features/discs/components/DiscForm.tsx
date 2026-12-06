@@ -329,7 +329,18 @@ export function DiscForm({ disc, defaultStatus = "Owned", onSubmit, onCancel, fo
           )}
           <div className="sm:col-span-2">
             <Label htmlFor="coverUrl">URL de la portada</Label>
-            <Input id="coverUrl" type="url" inputMode="url" className="mt-1.5" {...register("coverUrl")} {...invalid("coverUrl")} />
+            {/* Solo lectura: la portada la rellena el autocompletado de Discogs, no se escribe a mano.
+                readOnly (y no disabled) para que el valor se siga enviando con el formulario. */}
+            <Input
+              id="coverUrl"
+              type="url"
+              readOnly
+              tabIndex={-1}
+              placeholder="se rellena al elegir un disco de discogs"
+              className="mt-1.5 cursor-default bg-muted text-muted-foreground focus-visible:ring-0"
+              {...register("coverUrl")}
+              {...invalid("coverUrl")}
+            />
             {err("coverUrl")}
           </div>
           <div className="sm:col-span-2">

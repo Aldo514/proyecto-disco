@@ -20,8 +20,10 @@ export function MetadataSearch({ onPick }: { onPick: (result: MetadataResult) =>
 
   return (
     <section className="rounded-xl border bg-card p-4" aria-label="Autocompletar desde Discogs">
-      <Label htmlFor="metadata-query">Buscar en Discogs</Label>
-      <div className="relative mt-1.5">
+      {/* Etiqueta solo para lectores de pantalla (sr-only): visualmente se quitó a petición del autor,
+          pero el campo necesita un nombre accesible. */}
+      <Label htmlFor="metadata-query" className="sr-only">Buscar en Discogs</Label>
+      <div className="relative">
         <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
         <Input
           id="metadata-query"

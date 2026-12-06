@@ -5,6 +5,7 @@ import type { components, paths } from "./schema"
 type Schemas = components["schemas"]
 
 export type Disc = Schemas["DiscResponse"]
+export type DiscRelated = Schemas["DiscRelatedResponse"]
 export type DiscRequest = Schemas["DiscRequest"]
 export type DiscPage = Schemas["PagedResponseOfDiscResponse"]
 export type MetadataResult = Schemas["MetadataResult"]

@@ -1,13 +1,17 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/inter";
+/* Fuentes empaquetadas con la app (no Google Fonts): la PWA debe funcionar sin conexión. */
+@import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource/vt323";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+    --font-sans: 'JetBrains Mono Variable', ui-monospace, monospace;
     --font-heading: var(--font-sans);
-    --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+    /* Utilidad `font-display`: fuente de terminal para el logo y rótulos grandes. */
+    --font-display: 'VT323', monospace;
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -48,73 +52,86 @@
     --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* Modo claro: "papel" con barras de cobre. */
 :root {
-    --background: oklch(0.985 0.002 85);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.67 0.17 55);
-    --primary-foreground: oklch(0.16 0.02 55);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.67 0.17 55 / 60%);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.67 0.17 55);
-    --sidebar-primary-foreground: oklch(0.16 0.02 55);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    --background: #f4f1ea;
+    --foreground: #111111;
+    --card: #f8f6f0;
+    --card-foreground: #111111;
+    --popover: #f8f6f0;
+    --popover-foreground: #111111;
+    --primary: #e94e1b;
+    --primary-foreground: #f4f1ea;
+    --secondary: #e9e4d8;
+    --secondary-foreground: #111111;
+    --muted: #e9e4d8;
+    --muted-foreground: #6f6a60;
+    --accent: #e9e4d8;
+    --accent-foreground: #111111;
+    --destructive: #c0392b;
+    --border: #d3ccbb;
+    /* Los campos de formulario llevan borde fuerte. */
+    --input: #111111;
+    --ring: #2b59c3;
+    --chart-1: #e94e1b;
+    --chart-2: #f2b134;
+    --chart-3: #2b59c3;
+    --chart-4: #111111;
+    --chart-5: #6b8f71;
+    /* Colores de las barras animadas (CopperBars las lee con getComputedStyle). */
+    --copper-1: #e94e1b;
+    --copper-2: #f2b134;
+    --copper-3: #2b59c3;
+    --copper-4: #111111;
+    /* Esquinas rectas en toda la app. */
+    --radius: 0px;
+    --sidebar: #f4f1ea;
+    --sidebar-foreground: #111111;
+    --sidebar-primary: #e94e1b;
+    --sidebar-primary-foreground: #f4f1ea;
+    --sidebar-accent: #e9e4d8;
+    --sidebar-accent-foreground: #111111;
+    --sidebar-border: #d3ccbb;
+    --sidebar-ring: #2b59c3;
 }
 
+/* Modo oscuro: "fósforo ámbar" de terminal. */
 .dark {
-    --background: oklch(0.14 0.003 60);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.185 0.004 60);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.75 0.16 62);
-    --primary-foreground: oklch(0.16 0.02 55);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.75 0.16 62 / 60%);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.75 0.16 62);
-    --sidebar-primary-foreground: oklch(0.16 0.02 55);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+    --background: #0b0b0a;
+    --foreground: #ffb000;
+    --card: #11100d;
+    --card-foreground: #ffb000;
+    --popover: #15130f;
+    --popover-foreground: #ffb000;
+    --primary: #ffb000;
+    --primary-foreground: #0b0b0a;
+    --secondary: #1d1a12;
+    --secondary-foreground: #ffb000;
+    --muted: #1d1a12;
+    --muted-foreground: #8a6a1e;
+    --accent: #1d1a12;
+    --accent-foreground: #ffb000;
+    --destructive: #ff5f3a;
+    --border: #3d3014;
+    --input: #ffb000;
+    --ring: #ffd770;
+    --chart-1: #ffb000;
+    --chart-2: #e94e1b;
+    --chart-3: #ffd770;
+    --chart-4: #8a6a1e;
+    --chart-5: #c98a00;
+    --copper-1: #ffb000;
+    --copper-2: #e94e1b;
+    --copper-3: #8a6a1e;
+    --copper-4: #ffd770;
+    --sidebar: #0b0b0a;
+    --sidebar-foreground: #ffb000;
+    --sidebar-primary: #ffb000;
+    --sidebar-primary-foreground: #0b0b0a;
+    --sidebar-accent: #1d1a12;
+    --sidebar-accent-foreground: #ffb000;
+    --sidebar-border: #3d3014;
+    --sidebar-ring: #ffd770;
 }
 
 @layer base {
@@ -122,9 +139,31 @@
     @apply border-border outline-ring/50;
     }
   body {
-    @apply bg-background text-foreground;
+    /* La mono es ancha: base de 14px para que los textos no desborden. */
+    @apply bg-background text-foreground text-sm;
     }
   html {
     @apply font-sans;
     }
+}
+
+/* Banda inferior de atajos: el contenido va duplicado y se desplaza la mitad (-50%) en bucle. */
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+.marquee-track {
+  animation: marquee 40s linear infinite;
+}
+
+.marquee:hover .marquee-track {
+  animation-play-state: paused;
+}
+
+/* prefers-reduced-motion: el usuario pidió menos animación en su sistema operativo. */
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track {
+    animation: none;
+  }
 }

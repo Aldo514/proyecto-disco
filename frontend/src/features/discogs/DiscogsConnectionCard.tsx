@@ -45,7 +45,7 @@ export function DiscogsConnectionCard() {
       <CardHeader>
         <CardTitle>Discogs</CardTitle>
         <CardDescription>
-          Vincula tu cuenta para importar tu colección y tu lista de deseos. La búsqueda de discos funciona sin vincular.
+          Vincula tu cuenta para importar tu colección y tu lista de deseos.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

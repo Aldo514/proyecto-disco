@@ -2,11 +2,24 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      // Se ejecuta antes de pintar nada: lee el tema guardado y pone la clase `dark` en <html>
+      // para evitar el destello del tema claro al cargar (React tarda un instante en montarse).
+      // Debe coincidir con la clave y la lógica de ThemeProvider.
+      (function () {
+        try {
+          var stored = localStorage.getItem('proyecto-disco.theme') || localStorage.getItem('proyecto-disco-theme');
+          var theme = stored === 'light' || stored === 'dark' ? stored : 'system';
+          var dark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) document.documentElement.classList.add('dark');
+        } catch (e) {}
+      })();
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" />
     <meta name="description" content="Gestiona tu colección de discos." />
-    <meta name="theme-color" content="#fcfbf9" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#171412" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f4f1ea" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b0b0a" media="(prefers-color-scheme: dark)" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />

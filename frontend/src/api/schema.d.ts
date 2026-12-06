@@ -664,6 +664,208 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/discs/marquee": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    count?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DiscMarqueeItem"][];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/discs/{id}/tracklist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DiscTracklistResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/discs/{id}/related": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DiscRelatedResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/discs/{id}/neighbors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    search?: string;
+                    format?: string;
+                    condition?: string;
+                    genre?: string;
+                    sort?: string;
+                };
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DiscNeighborsResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/discs/{id}": {
         parameters: {
             query?: never;
@@ -1322,6 +1524,20 @@ export interface components {
         DiscCondition: "New" | "Used";
         /** @enum {unknown} */
         DiscFormat: "Vinyl" | "CD" | "Cassette" | "Digital" | "Other";
+        DiscMarqueeItem: {
+            artist: string;
+            title: string;
+        };
+        DiscNeighborsResponse: {
+            /** Format: int32 */
+            previousId: null | number;
+            /** Format: int32 */
+            nextId: null | number;
+            /** Format: int32 */
+            position: number;
+            /** Format: int32 */
+            total: number;
+        };
         DiscogsConnectionResponse: {
             connected: boolean;
             username: null | string;
@@ -1330,6 +1546,21 @@ export interface components {
         };
         DiscogsConnectResponse: {
             authorizeUrl: string;
+        };
+        DiscRelatedResponse: {
+            /** Format: int32 */
+            artistCount: number;
+            sameArtist: components["schemas"]["DiscResponse"][];
+            /** Format: int32 */
+            artistFirstYear: null | number;
+            /** Format: int32 */
+            artistLastYear: null | number;
+            /** Format: date */
+            inCollectionSince: string;
+            /** Format: int32 */
+            collectionPosition: number;
+            /** Format: int32 */
+            collectionTotal: number;
         };
         DiscRequest: {
             title: string;
@@ -1375,6 +1606,11 @@ export interface components {
         };
         /** @enum {unknown} */
         DiscStatus: "Owned" | "Wanted";
+        DiscTracklistResponse: {
+            available: boolean;
+            tracks: components["schemas"]["TrackItem"][];
+            totalDuration: null | string;
+        };
         ForgotPasswordRequest: {
             email: string;
         };
@@ -1520,6 +1756,12 @@ export interface components {
             /** Format: int32 */
             pricedCount: number;
             currency: string;
+        };
+        TrackItem: {
+            position: null | string;
+            title: string;
+            duration: null | string;
+            videoUrl?: null | string;
         };
         TwoFactorRequest: {
             enable?: null | boolean;

@@ -1,0 +1,17 @@
+/* Parpadeo del cursor "_" (estados vacío/error de la lista y créditos de DiscCard). */
+@keyframes disc-cursor-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* "Tecleo": el ancho de la línea crece de 0 a 100% en saltos (steps), como un terminal.
+   Se usa con overflow-hidden + whitespace-nowrap para que el texto se vaya descubriendo. */
+@keyframes disc-type {
+  from {
+    width: 0;
+  }
+  to {
+    width: 100%;
+  }
+}
