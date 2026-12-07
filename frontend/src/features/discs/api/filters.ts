@@ -5,8 +5,11 @@ export const SORT_OPTIONS = [
   { value: "title", label: "Título" },
   { value: "year", label: "Año ↑" },
   { value: "-year", label: "Año ↓" },
+  // Por fecha de alta en la app (no la de compra, que es opcional).
   { value: "recent", label: "Recientes" },
-  { value: "price", label: "Precio" },
+  { value: "oldest", label: "Antiguos" },
+  { value: "-price", label: "Precio más alto" },
+  { value: "price", label: "Precio más bajo" },
   // Solo tiene sentido (y solo la admite la API) en la lista de deseos.
   { value: "priority", label: "Prioridad" },
 ] as const
@@ -33,7 +36,8 @@ export interface DiscFilters {
   pageSize: number
 }
 
-export const DEFAULT_PAGE_SIZE = 24
+// 30 = múltiplo de 2, 3 y 5 columnas: la rejilla de portadas nunca deja huecos en la última fila.
+export const DEFAULT_PAGE_SIZE = 30
 
 export const DEFAULT_FILTERS: DiscFilters = {
   status: "Owned",
