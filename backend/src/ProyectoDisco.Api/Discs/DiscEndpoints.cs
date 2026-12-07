@@ -32,7 +32,7 @@ public static class DiscEndpoints
         return app;
     }
 
-    private static readonly string[] ValidSorts = ["artist", "title", "year", "-year", "recent", "price", "priority"];
+    private static readonly string[] ValidSorts = ["artist", "title", "year", "-year", "recent", "oldest", "price", "-price", "priority"];
 
     // Valida los parámetros de filtro/orden y compone la consulta del listado (aún sin ejecutar).
     // Lo usan GET /api/discs y GET /api/discs/{id}/neighbors. orcedStatus (neighbors) fija el estado
@@ -101,7 +101,10 @@ public static class DiscEndpoints
             "year" => query.OrderBy(d => d.Year == null).ThenBy(d => d.Year).ThenBy(d => d.Id),
             "-year" => query.OrderBy(d => d.Year == null).ThenByDescending(d => d.Year).ThenBy(d => d.Id),
             "recent" => query.OrderByDescending(d => d.CreatedAt).ThenBy(d => d.Id),
+            "oldest" => query.OrderBy(d => d.CreatedAt).ThenBy(d => d.Id),
+            // En los dos órdenes de precio, los discos sin precio van siempre al final.
             "price" => query.OrderBy(d => d.Price == null).ThenBy(d => d.Price).ThenBy(d => d.Id),
+            "-price" => query.OrderBy(d => d.Price == null).ThenByDescending(d => d.Price).ThenBy(d => d.Id),
             // CASE WHEN: High=0, Medium=1, Low=2, sin prioridad=3. No se puede ordenar el texto directamente
             // (alfabéticamente "High" < "Low" < "Medium"), así que se traduce a un número.
             "priority" => query

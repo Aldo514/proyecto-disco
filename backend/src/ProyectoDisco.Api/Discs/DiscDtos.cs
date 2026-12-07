@@ -47,7 +47,7 @@ public record DiscListQuery(
     [FromQuery(Name = "status")] string? Status = null,
     [FromQuery(Name = "sort")] string? Sort = null,
     [FromQuery(Name = "page")] int Page = 1,
-    [FromQuery(Name = "pageSize")] int PageSize = 24);
+    [FromQuery(Name = "pageSize")] int PageSize = 30);
 
 // Se usa tanto para crear (POST) como para modificar (PUT).
 public record DiscRequest(
