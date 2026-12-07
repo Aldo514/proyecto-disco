@@ -20,10 +20,11 @@ const COPY = {
   collection: {
     title: "Importar desde Discogs",
     description: "Añade a tu colección los discos de tu cuenta de Discogs que aún no tienes aquí.",
-    loading: "{copy.loading}",
+    loading: "Leyendo tu colección de Discogs…",
     alreadyHave: "Ya importados",
     toImport: "Se importarán",
-    duplicatesNote: "Los posibles duplicados coinciden con discos que añadiste a mano y no se importarán.",
+    duplicatesLabel: "Ya registrados a mano",
+    duplicatesNote: "Los discos ya registrados a mano se vincularán con tu ejemplar de Discogs (se rellenan solo los datos que les falten) en vez de importarse de nuevo.",
     upToDate: "Tu colección ya está al día",
     unit: ["disco", "discos"],
   },
@@ -33,6 +34,7 @@ const COPY = {
     loading: "Leyendo tu lista de deseos de Discogs…",
     alreadyHave: "Ya en tu colección o deseos",
     toImport: "Se añadirán",
+    duplicatesLabel: "Posibles duplicados",
     duplicatesNote: "Los posibles duplicados coinciden con discos que ya tienes (añadidos a mano) y no se añadirán.",
     upToDate: "Tu lista de deseos ya está al día",
     unit: ["deseo", "deseos"],
@@ -61,7 +63,10 @@ export function DiscogsImportDialog({ kind, open, onOpenChange }: Props) {
         kind === "wantlist"
           ? `Añadidos ${result.imported} ${unit}`
           : `Importados ${result.imported} ${unit}` +
-              (promoted > 0 ? ` y ${promoted} ${promoted === 1 ? "deseo pasó" : "deseos pasaron"} a la colección` : ""),
+              (promoted > 0 ? ` y ${promoted} ${promoted === 1 ? "deseo pasó" : "deseos pasaron"} a la colección` : "") +
+              (result.linked > 0
+                ? `; ${result.linked} ${result.linked === 1 ? "vinculado" : "vinculados"} con discos que ya tenías`
+                : ""),
       )
       onOpenChange(false)
     } catch (err) {
@@ -71,9 +76,12 @@ export function DiscogsImportDialog({ kind, open, onOpenChange }: Props) {
   }
 
   const data = preview.data
+  // En la colección son los discos manuales que se vincularán; en la wantlist, los posibles duplicados.
+  const matched = data ? (kind === "collection" ? data.linked : data.possibleDuplicates) : 0
   const busy = importer.isPending
-  // Aunque no haya discos nuevos, puede haber deseos que pasen a la colección.
-  const nothingToDo = !!data && data.toImport === 0 && data.fromWishlist === 0
+  // Aunque no haya discos nuevos, puede haber deseos que pasen a la colección o discos manuales por vincular.
+  const nothingToDo =
+    !!data && data.toImport === 0 && data.fromWishlist === 0 && (kind === "wantlist" || data.linked === 0)
   // Error de la vista previa o, si falla el import en sí, el de la importación.
   const error = preview.error ?? importer.error
 
@@ -93,7 +101,7 @@ export function DiscogsImportDialog({ kind, open, onOpenChange }: Props) {
           {preview.isPending && (
             <p className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin" aria-hidden />
-              Leyendo tu colección de Discogs…
+              {copy.loading}
             </p>
           )}
           {error && (
@@ -110,8 +118,8 @@ export function DiscogsImportDialog({ kind, open, onOpenChange }: Props) {
                 <dd className="min-w-0 text-right [overflow-wrap:anywhere]">{data.totalInDiscogs}</dd>
                 <dt className="text-muted-foreground">{copy.alreadyHave}</dt>
                 <dd className="min-w-0 text-right [overflow-wrap:anywhere]">{data.alreadyHave}</dd>
-                <dt className="text-muted-foreground">Posibles duplicados</dt>
-                <dd className="min-w-0 text-right [overflow-wrap:anywhere]">{data.possibleDuplicates}</dd>
+                <dt className="text-muted-foreground">{copy.duplicatesLabel}</dt>
+                <dd className="min-w-0 text-right [overflow-wrap:anywhere]">{matched}</dd>
                 <dt className="font-medium">{copy.toImport}</dt>
                 <dd className="min-w-0 text-right font-medium [overflow-wrap:anywhere]">{data.toImport}</dd>
               </dl>
@@ -120,7 +128,7 @@ export function DiscogsImportDialog({ kind, open, onOpenChange }: Props) {
                   Pasarán de deseos a la colección: <strong>{data.fromWishlist}</strong>
                 </p>
               )}
-              {data.possibleDuplicates > 0 && (
+              {matched > 0 && (
                 <p className="text-xs text-muted-foreground">{copy.duplicatesNote}</p>
               )}
               {data.sample.length > 0 && (

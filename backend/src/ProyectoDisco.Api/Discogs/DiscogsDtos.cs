@@ -6,7 +6,8 @@ public record ImportPreviewResponse(
     string Username,
     int TotalInDiscogs,
     int AlreadyImported,
-    int PossibleDuplicates,
+    // Discos creados a mano que se vincularán con un ejemplar de Discogs (no se importan de nuevo).
+    int Linked,
     int ToImport,
     List<ImportSampleItem> Sample,
     // Discos de la lista de deseos que ya están en tu colección de Discogs: se pasarán a Owned.
@@ -15,7 +16,8 @@ public record ImportPreviewResponse(
 public record ImportResultResponse(
     int Imported,
     int AlreadyImported,
-    int SkippedAsDuplicates,
+    // Discos creados a mano que se han vinculado con un ejemplar de Discogs.
+    int Linked,
     int TotalInDiscogs,
     // Deseos que se han pasado a Owned en vez de crear un disco duplicado.
     int PromotedFromWishlist = 0);

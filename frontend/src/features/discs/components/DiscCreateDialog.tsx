@@ -71,7 +71,7 @@ export function DiscCreateDialog({ defaultStatus, open, onOpenChange }: Props) {
           <DialogHeader className="border-b p-4 pr-12">
             <DialogTitle>{wanted ? "Añadir deseo" : "Añadir disco"}</DialogTitle>
             <DialogDescription>
-              Busca en Discogs para autocompletar los datos o rellénalos a mano.
+              Busca el disco en Discogs y elige su edición.
             </DialogDescription>
           </DialogHeader>
 

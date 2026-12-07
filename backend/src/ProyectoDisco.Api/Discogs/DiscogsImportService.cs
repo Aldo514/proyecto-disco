@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using ProyectoDisco.Api.Common;
 using ProyectoDisco.Api.Data;
 using ProyectoDisco.Api.Models;
 
@@ -13,9 +14,12 @@ public class DiscogsImportService(
     // Resultado de comparar la colección de Discogs con la BD.
     // Promotions: pares (disco Wanted existente, disco leído de Discogs) que se resuelven pasando el
     // deseo a Owned en vez de crear un disco nuevo.
+    // Links: pares (disco creado a mano, disco leído de Discogs): el manual se vincula al ejemplar de
+    // Discogs en vez de importarse otra vez.
     private sealed record Analysis(
-        string Username, int Total, int AlreadyImported, int Duplicates, List<Disc> ToImport,
-        List<(Disc Wanted, Disc FromDiscogs)> Promotions);
+        string Username, int Total, int AlreadyImported, List<Disc> ToImport,
+        List<(Disc Wanted, Disc FromDiscogs)> Promotions,
+        List<(Disc Manual, Disc FromDiscogs)> Links);
 
     // Resultado de comparar la wantlist de Discogs con la BD.
     private sealed record WantlistAnalysis(
@@ -32,7 +36,7 @@ public class DiscogsImportService(
             .Select(d => new ImportSampleItem(d.Title, d.Artist, d.Year, d.Format.ToString()))
             .ToList();
         return new ImportPreviewResponse(
-            a.Username, a.Total, a.AlreadyImported, a.Duplicates, a.ToImport.Count, sample, a.Promotions.Count);
+            a.Username, a.Total, a.AlreadyImported, a.Links.Count, a.ToImport.Count, sample, a.Promotions.Count);
     }
 
     public async Task<ImportResultResponse> ImportAsync(string userId, CancellationToken ct)
@@ -50,7 +54,20 @@ public class DiscogsImportService(
             // El precio y la fecha de compra no se conocen (Discogs no los da): se dejan como estaban.
         }
 
-        if (a.ToImport.Count > 0 || a.Promotions.Count > 0)
+        // Vinculación de discos manuales: se ponen los ids de Discogs y se rellenan SOLO los campos que
+        // el usuario dejó vacíos. Título, artista, formato, estado, precio, fecha, notas y condición
+        // no se tocan: lo que escribió el usuario manda sobre lo que diga Discogs.
+        foreach (var (manual, fromDiscogs) in a.Links)
+        {
+            manual.DiscogsInstanceId = fromDiscogs.DiscogsInstanceId;
+            manual.DiscogsReleaseId ??= fromDiscogs.DiscogsReleaseId;
+            if (string.IsNullOrWhiteSpace(manual.CoverUrl)) manual.CoverUrl = fromDiscogs.CoverUrl;
+            manual.Year ??= fromDiscogs.Year;
+            if (string.IsNullOrWhiteSpace(manual.Genre)) manual.Genre = fromDiscogs.Genre;
+            if (string.IsNullOrWhiteSpace(manual.Label)) manual.Label = fromDiscogs.Label;
+        }
+
+        if (a.ToImport.Count > 0 || a.Promotions.Count > 0 || a.Links.Count > 0)
         {
             // SaveChanges ejecuta todos los INSERT/UPDATE dentro de UNA transacción implícita:
             // o se guardan todos o ninguno. El índice único protege además frente a duplicados.
@@ -58,7 +75,7 @@ public class DiscogsImportService(
             await db.SaveChangesAsync(ct);
         }
 
-        return new ImportResultResponse(a.ToImport.Count, a.AlreadyImported, a.Duplicates, a.Total, a.Promotions.Count);
+        return new ImportResultResponse(a.ToImport.Count, a.AlreadyImported, a.Links.Count, a.Total, a.Promotions.Count);
     }
 
     // Se usan las credenciales OAuth del usuario (cuenta vinculada); si no la hay, 409 (DiscogsNotConnectedException).
@@ -75,24 +92,23 @@ public class DiscogsImportService(
             .Select(d => d.DiscogsInstanceId!.Value)
             .ToListAsync(ct)).ToHashSet();
 
-        // Discos creados a mano (sin vínculo) que YA están en la colección: sirven para detectar posibles
-        // duplicados por título+artista. Los deseos (Wanted) quedan fuera a propósito: si Discogs dice que
-        // ya tienes ese disco, el deseo se cumplió y se promociona (ver más abajo).
-        var manual = (await db.Discs.AsNoTracking()
+        // Discos creados a mano (Owned, sin ejemplar de Discogs), CON seguimiento porque se modificarán al
+        // vincular (solo en ImportAsync; la vista previa no llama a SaveChanges). Los deseos (Wanted)
+        // quedan fuera a propósito: si Discogs dice que ya tienes ese disco, el deseo se cumplió y se
+        // promociona (ver más abajo).
+        var manual = await db.Discs
             .Where(d => d.UserId == userId && d.DiscogsInstanceId == null && d.Status == DiscStatus.Owned)
-            .Select(d => new { d.Title, d.Artist })
-            .ToListAsync(ct))
-            .Select(d => Key(d.Title, d.Artist))
-            .ToHashSet();
+            .ToListAsync(ct);
 
         // Deseos del usuario, CON seguimiento (sin AsNoTracking) porque se modificarán al importar.
         var wanted = await db.Discs
             .Where(d => d.UserId == userId && d.Status == DiscStatus.Wanted)
             .ToListAsync(ct);
 
-        int already = 0, duplicates = 0;
+        int already = 0;
         var toImport = new List<Disc>();
         var promotions = new List<(Disc, Disc)>();
+        var links = new List<(Disc, Disc)>();
         foreach (var disc in items)
         {
             if (existingInstanceIds.Contains(disc.DiscogsInstanceId!.Value)) { already++; continue; }
@@ -100,26 +116,35 @@ public class DiscogsImportService(
             // ¿Hay un deseo que ya se ha cumplido? Primero por release de Discogs, luego por título+artista.
             // Se consume (Remove) para que un mismo deseo no se asocie a dos ejemplares.
             var key = Key(disc.Title, disc.Artist);
+            Disc? manualMatch;
             var match = wanted.FirstOrDefault(w => w.DiscogsReleaseId != null && w.DiscogsReleaseId == disc.DiscogsReleaseId)
-                        ?? wanted.FirstOrDefault(w => Key(w.Title, w.Artist) == key);
+                        ?? (key is null ? null : wanted.FirstOrDefault(w => Key(w.Title, w.Artist) == key));
             if (match is not null)
             {
                 wanted.Remove(match);
                 promotions.Add((match, disc));
             }
-            else if (manual.Contains(key)) duplicates++;
+            else if ((manualMatch =
+                         manual.FirstOrDefault(m => m.DiscogsReleaseId != null && m.DiscogsReleaseId == disc.DiscogsReleaseId)
+                         ?? (key is null ? null : manual.FirstOrDefault(m => Key(m.Title, m.Artist) == key))) is not null)
+            {
+                // Mismo disco que uno creado a mano: se vincula. Se consume de la lista para que un
+                // disco manual se asocie como mucho a un ejemplar.
+                manual.Remove(manualMatch);
+                links.Add((manualMatch, disc));
+            }
             else
             {
                 // Decisión: si la propia colección de Discogs trae dos ítems con el mismo título+artista
                 // pero distinto instance_id, se importan AMBOS. Son dos copias físicas legítimas (Discogs
                 // permite tener varios ejemplares del mismo disco, y por eso el índice único es sobre
-                // DiscogsInstanceId y no sobre título+artista). Los "posibles duplicados" solo se
-                // detectan frente a discos creados a mano, que sí podrían ser el mismo disco.
+                // DiscogsInstanceId y no sobre título+artista). Solo se vincula frente a discos
+                // creados a mano, que sí podrían ser el mismo disco.
                 disc.UserId = userId;
                 toImport.Add(disc); // Status = Owned por defecto
             }
         }
-        return new Analysis(username, items.Count, already, duplicates, toImport, promotions);
+        return new Analysis(username, items.Count, already, toImport, promotions, links);
     }
 
     // =====================================================================
@@ -159,28 +184,36 @@ public class DiscogsImportService(
             .ToListAsync(ct);
         var releaseIds = existing.Where(d => d.DiscogsReleaseId != null)
             .Select(d => d.DiscogsReleaseId!.Value).ToHashSet();
-        var keys = existing.Select(d => Key(d.Title, d.Artist)).ToHashSet();
+        var keys = existing.Select(d => Key(d.Title, d.Artist)).OfType<string>().ToHashSet();
 
         int already = 0, duplicates = 0;
         var toImport = new List<Disc>();
         foreach (var disc in items)
         {
             if (releaseIds.Contains(disc.DiscogsReleaseId!.Value)) already++;
-            else if (keys.Contains(Key(disc.Title, disc.Artist))) duplicates++;
+            else if (Key(disc.Title, disc.Artist) is { } textKey && keys.Contains(textKey)) duplicates++;
             else
             {
                 disc.UserId = userId;
                 toImport.Add(disc);
                 // También dentro de la propia wantlist: no se crean dos deseos iguales.
                 releaseIds.Add(disc.DiscogsReleaseId!.Value);
-                keys.Add(Key(disc.Title, disc.Artist));
+                if (Key(disc.Title, disc.Artist) is { } newKey) keys.Add(newKey);
             }
         }
         return new WantlistAnalysis(credentials.Username, items.Count, already, duplicates, toImport);
     }
 
-    private static string Key(string title, string artist) =>
-        title.Trim().ToLowerInvariant() + "\u0001" + artist.Trim().ToLowerInvariant();
+    // Clave de comparación título+artista normalizada (sin acentos, sin el "(2)" de Discogs, etc.).
+    // Devuelve null si el título o el artista quedan vacíos tras normalizar (p. ej. "???" o "(untitled)"):
+    // dos textos vacíos serían "iguales" y emparejarían discos que no tienen nada que ver. Con clave null
+    // NO se empareja por texto (solo queda el emparejamiento por id de Discogs).
+    private static string? Key(string title, string artist)
+    {
+        var t = TextNormalizer.NormalizeTitle(title);
+        var a = TextNormalizer.NormalizeTitle(artist);
+        return t.Length == 0 || a.Length == 0 ? null : t + "\u0001" + a;
+    }
 
     // Lee todas las páginas y cachea 10 min para que vista previa e importación no repitan las peticiones.
     // Se devuelven copias nuevas de Disc en cada llamada: las entidades cacheadas se añadirían al

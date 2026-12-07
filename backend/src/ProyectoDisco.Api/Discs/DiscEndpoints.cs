@@ -211,8 +211,19 @@ public static class DiscEndpoints
 
     // POST /api/discs
     // La validación de DiscRequest (atributos [Required], [Range]...) la hace .NET 10 antes de entrar aquí.
-    private static async Task<CreatedAtRoute<DiscResponse>> Create(DiscRequest request, ClaimsPrincipal user, AppDbContext db)
+    private static async Task<Results<CreatedAtRoute<DiscResponse>, ValidationProblem>> Create(
+        DiscRequest request, ClaimsPrincipal user, AppDbContext db)
     {
+        // Todo disco nuevo (Owned o Wanted) nace de una edición de Discogs: el id es obligatorio.
+        // Se valida aquí y no con [Required] porque el mismo DTO se usa en PUT, donde no se exige.
+        if (request.DiscogsReleaseId is not > 0)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["discogsReleaseId"] = ["Elige el disco en el buscador de Discogs."]
+            });
+        }
+
         var disc = new Disc
         {
             UserId = user.GetUserId(),
@@ -227,6 +238,7 @@ public static class DiscEndpoints
             PurchaseDate = request.PurchaseDate,
             CoverUrl = request.CoverUrl,
             Notes = request.Notes,
+            DiscogsReleaseId = request.DiscogsReleaseId,
             Status = request.Status ?? DiscStatus.Owned
         };
         // Solo un deseo tiene prioridad; en Owned se descarta.
@@ -264,6 +276,9 @@ public static class DiscEndpoints
         disc.PurchaseDate = request.PurchaseDate;
         disc.CoverUrl = request.CoverUrl;
         disc.Notes = request.Notes;
+        // DiscogsReleaseId NO se toca: el vínculo con Discogs se fija al crear (o al importar) y no se
+        // cambia al editar. Se ignora el valor de la petición y se conserva el de la BD; así los discos
+        // antiguos sin id siguen siendo editables.
         // Si el cliente no envía status, se conserva el actual (un PUT antiguo no debe mover el disco).
         disc.Status = request.Status ?? disc.Status;
         disc.Priority = disc.Status == DiscStatus.Wanted ? request.Priority : null;
