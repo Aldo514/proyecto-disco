@@ -9,7 +9,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
 
   return (
     <Sonner
-      theme={theme as ToasterProps["theme"]}
+      // winamp es un tema oscuro: Sonner solo conoce light/dark/system.
+      theme={(theme === "winamp" ? "dark" : theme) as ToasterProps["theme"]}
       className="toaster group"
       // En móvil sale a pantalla completa por abajo: se sube para no tapar la barra de navegación inferior.
       mobileOffset={{ bottom: 76 }}

@@ -134,6 +134,53 @@
     --sidebar-ring: #ffd770;
 }
 
+/* Tema "winamp": reproductor de escritorio de finales de los 90 (inspiración, sin marcas ni gráficos).
+   Va junto a `.dark` en <html> (así las variantes `dark:` siguen valiendo, porque es un tema oscuro).
+   `.dark.theme-winamp` (dos clases) tiene más especificidad que `.dark` y gana sin depender del orden.
+   - Paneles gris metálico #3a3a48; "pantallas" (inputs, selects) negras con texto verde fósforo.
+   - primary = verde fósforo: es el color de los acentos y enlaces sobre el gris (buen contraste) y
+     encaja con el "texto de pantalla"; el azul #0000c6 se reserva para selección/hover (--accent). */
+.dark.theme-winamp {
+    --background: #3a3a48;
+    --foreground: #e8e8f0;
+    --card: #3a3a48;
+    --card-foreground: #e8e8f0;
+    --popover: #3a3a48;
+    --popover-foreground: #e8e8f0;
+    --primary: #00e000;
+    --primary-foreground: #000000;
+    --secondary: #4a4a5c;
+    --secondary-foreground: #e8e8f0;
+    --muted: #2a2a36;
+    --muted-foreground: #b4b4c8;
+    /* Selección / hover: azul intenso con texto blanco. */
+    --accent: #0000c6;
+    --accent-foreground: #ffffff;
+    --destructive: #ff6a4a;
+    --border: #55556a;
+    --input: #8a8aa0;
+    /* Amarillo: destaca tanto sobre el gris como sobre las pantallas negras. */
+    --ring: #d0d000;
+    --chart-1: #00d000;
+    --chart-2: #d0d000;
+    --chart-3: #d06000;
+    --chart-4: #00a000;
+    --chart-5: #8a8aa0;
+    /* Barras de cabecera: verde / amarillo / naranja, como un analizador de espectro. */
+    --copper-1: #00d000;
+    --copper-2: #d0d000;
+    --copper-3: #d06000;
+    --copper-4: #00a000;
+    --sidebar: #3a3a48;
+    --sidebar-foreground: #e8e8f0;
+    --sidebar-primary: #00e000;
+    --sidebar-primary-foreground: #000000;
+    --sidebar-accent: #0000c6;
+    --sidebar-accent-foreground: #ffffff;
+    --sidebar-border: #55556a;
+    --sidebar-ring: #d0d000;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -145,6 +192,132 @@
   html {
     @apply font-sans;
     }
+}
+
+/* ---------- Relieve del tema winamp ----------
+   Estas reglas NO van dentro de @layer: el CSS sin capa gana siempre a las utilidades de Tailwind
+   (que están en @layer utilities), así que sustituyen sus bordes y fondos sin necesitar !important.
+   El bisel se hace con bordes de dos colores (claro arriba/izquierda, oscuro abajo/derecha) en vez de
+   `outset`/`inset`, porque así controlamos los tonos exactos. Sin sombras ni degradados. */
+.theme-winamp {
+    --bevel-light: #8a8aa0;
+    --bevel-dark: #2a2a36;
+    --bevel-raised: var(--bevel-light) var(--bevel-dark) var(--bevel-dark) var(--bevel-light);
+    --bevel-sunken: var(--bevel-dark) var(--bevel-light) var(--bevel-light) var(--bevel-dark);
+}
+
+.theme-winamp ::selection {
+    background: #0000c6;
+    color: #ffffff;
+}
+
+/* Botones: relieve hacia fuera; hundido al pulsar o con menú/selección activos. */
+.theme-winamp [data-slot="button"] {
+    background: #4a4a5c;
+    color: #e8e8f0;
+    border: 2px solid;
+    border-color: var(--bevel-raised);
+    border-radius: 0;
+    transform: none;
+}
+.theme-winamp [data-slot="button"]:is(.bg-primary, .text-primary) { color: #00e000; }
+.theme-winamp [data-slot="button"].text-destructive { color: var(--destructive); }
+.theme-winamp [data-slot="button"]:hover { background: #5a5a70; }
+.theme-winamp [data-slot="button"]:is(:active, [aria-expanded="true"], [aria-pressed="true"], [data-pressed], [data-popup-open]) {
+    border-color: var(--bevel-sunken);
+    background: #33333f;
+}
+/* Foco visible: contorno amarillo fuera del bisel. */
+.theme-winamp :is([data-slot="button"], [data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"], a, .nav-tab):focus-visible {
+    outline: 2px solid #d0d000;
+    outline-offset: 1px;
+    box-shadow: none;
+}
+
+/* "Pantallas": campos de texto con fondo negro, texto verde fósforo y relieve hundido. */
+.theme-winamp :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]) {
+    background: #000000;
+    color: #00e000;
+    border: 2px solid;
+    border-color: var(--bevel-sunken);
+    border-radius: 0;
+    caret-color: #00e000;
+}
+.theme-winamp :is([data-slot="input"], [data-slot="textarea"])::placeholder {
+    color: #00a000;
+}
+/* Campos de solo lectura o desactivados (clases bg-muted): pantalla apagada. */
+.theme-winamp :is([data-slot="input"], [data-slot="textarea"]):is([readonly], :disabled) {
+    background: #20202a;
+    color: #00a000;
+}
+.theme-winamp [data-slot="select-trigger"] svg { color: #e8e8f0; }
+
+/* Paneles: tarjetas, diálogos y menús desplegables como chapa gris con borde hacia fuera. */
+.theme-winamp :is(
+    [data-slot="card"],
+    [data-slot="dialog-content"],
+    [data-slot="alert-dialog-content"],
+    [data-slot="dropdown-menu-content"],
+    [data-slot="dropdown-menu-sub-content"],
+    [data-slot="select-content"]
+) {
+    background: #3a3a48;
+    color: #e8e8f0;
+    border: 2px solid;
+    border-color: var(--bevel-raised);
+    border-radius: 0;
+    box-shadow: none;
+}
+.theme-winamp [data-slot="dropdown-menu-separator"] { background: #55556a; }
+
+/* Pestañas de navegación (clase `nav-tab` en AppLayout): botones biselados; la activa, hundida. */
+.theme-winamp .nav-tab {
+    background: #4a4a5c;
+    color: #e8e8f0;
+    border: 2px solid;
+    border-color: var(--bevel-raised);
+}
+.theme-winamp .nav-tab:hover { background: #5a5a70; }
+.theme-winamp .nav-tab[aria-current="page"] {
+    border-color: var(--bevel-sunken);
+    background: #20202a;
+    color: #00e000;
+}
+/* Cabecera y barra inferior: chapa gris con filo claro; las barras de cobre, sobre una "pantalla" negra. */
+.theme-winamp header { border-bottom: 2px solid #8a8aa0; }
+.theme-winamp nav.fixed { border-top: 2px solid #8a8aa0; }
+.theme-winamp header > canvas { background: #000000; }
+
+/* Lista de discos y canciones de la ficha como "pantalla" de lista de reproducción: fondo negro
+   hundido y texto verde. Se redefinen los tokens dentro del contenedor (y `color` explícito, porque
+   el color heredado del body ya está calculado) para que las filas los usen sin tocar componentes. */
+.theme-winamp :is([data-slot="disc-list"], [data-slot="tracklist"]) {
+    --foreground: #00e000;
+    --muted-foreground: #00a000;
+    --border: #1f3d1f;
+    color: var(--foreground);
+    background: #000000;
+    border: 2px solid;
+    border-color: var(--bevel-sunken);
+    padding: 4px;
+}
+
+/* Marquesina inferior: como el título desplazándose en la pantalla del reproductor. */
+.theme-winamp .marquee {
+    background: #000000;
+    color: #00e000;
+    border-top: 2px solid #8a8aa0;
+}
+
+/* Filas de la lista y tracklist: en hover/foco, azul con texto blanco. Esas filas usan la inversión
+   `hover:bg-foreground hover:text-background`; aquí se redefinen los tokens dentro de la fila
+   para que esa inversión dé azul/blanco sin tocar los componentes. */
+.theme-winamp :is([data-slot="list-row"], [data-slot="track-row"]):is(:hover, :has(a:focus-visible)) {
+    --foreground: #0000c6;
+    --background: #ffffff;
+    --muted-foreground: #ffffff;
+    --primary: #ffffff;
 }
 
 /* Banda inferior de atajos: el contenido va duplicado y se desplaza la mitad (-50%) en bucle. */
@@ -167,3 +340,35 @@
     animation: none;
   }
 }
+
+/* Barra de título del tema retro: franjas doradas a ambos lados y el nombre en un hueco negro,
+   como la barra de una ventana de reproductor de los 90. Fuera de ese tema no se muestra.
+   Las franjas son un `repeating-linear-gradient` con cortes secos (sin transición entre colores):
+   cada 3 px se repiten una línea clara, una oscura y una del color de fondo. */
+.retro-titlebar { display: none; }
+.theme-winamp .retro-titlebar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px;
+    background: #1a1a22;
+    border-bottom: 1px solid #000000;
+    text-decoration: none;
+}
+.retro-titlebar-stripes {
+    flex: 1;
+    height: 9px;
+    background: repeating-linear-gradient(#f2d27a 0 1px, #8a6a1e 1px 2px, #1a1a22 2px 3px);
+}
+.retro-titlebar-name {
+    padding: 1px 10px;
+    background: #000000;
+    border: 1px solid #55556a;
+    color: #e8e8f0;
+    font-size: 12px;
+    letter-spacing: 3px;
+    white-space: nowrap;
+}
+.theme-winamp .retro-titlebar:focus-visible { outline: 2px solid #d0d000; outline-offset: -2px; }
+/* En el tema retro el nombre ya está en la barra de título: se oculta el logo de la fila. */
+.theme-winamp .brand-logo { display: none; }

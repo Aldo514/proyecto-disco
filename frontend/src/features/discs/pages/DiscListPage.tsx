@@ -373,6 +373,7 @@ export function DiscListPage({ status = "Owned" }: { status?: DiscStatus }) {
           {/* Mientras llega la página nueva, la antigua se atenúa en vez de parpadear. */}
           {view === "list" ? (
             <div
+              data-slot="disc-list"
               className={cn(
                 "space-y-1",
                 isFetching && isPlaceholderData && "opacity-60 transition-opacity",

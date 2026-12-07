@@ -9,9 +9,10 @@
       (function () {
         try {
           var stored = localStorage.getItem('proyecto-disco.theme') || localStorage.getItem('proyecto-disco-theme');
-          var theme = stored === 'light' || stored === 'dark' ? stored : 'system';
-          var dark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var theme = stored === 'light' || stored === 'dark' || stored === 'winamp' ? stored : 'system';
+          var dark = theme === 'winamp' || theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
           if (dark) document.documentElement.classList.add('dark');
+          if (theme === 'winamp') document.documentElement.classList.add('theme-winamp');
         } catch (e) {}
       })();
     </script>

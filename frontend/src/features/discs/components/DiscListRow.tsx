@@ -57,6 +57,7 @@ export function DiscListRow({
     // El enlace del título se "estira" (after:inset-0) para cubrir toda la fila: un solo enlace
     // accesible por teclado, y el botón de deseos queda por encima (z-10) sin anidarse en el <a>.
     <div
+      data-slot="list-row"
       className={cn(
         "group relative grid items-center gap-x-3 px-2 py-1.5 font-mono text-sm",
         "hover:bg-foreground hover:text-background has-[a:focus-visible]:bg-foreground has-[a:focus-visible]:text-background",
