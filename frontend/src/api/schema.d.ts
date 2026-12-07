@@ -1579,6 +1579,8 @@ export interface components {
             notes: null | string;
             status?: null | components["schemas"]["DiscStatus"];
             priority?: null | components["schemas"]["WishPriority"];
+            /** Format: int32 */
+            discogsReleaseId?: null | number;
         };
         DiscResponse: {
             /** Format: int32 */
@@ -1632,7 +1634,7 @@ export interface components {
             /** Format: int32 */
             alreadyImported: number;
             /** Format: int32 */
-            possibleDuplicates: number;
+            linked: number;
             /** Format: int32 */
             toImport: number;
             sample: components["schemas"]["ImportSampleItem"][];
@@ -1648,7 +1650,7 @@ export interface components {
             /** Format: int32 */
             alreadyImported: number;
             /** Format: int32 */
-            skippedAsDuplicates: number;
+            linked: number;
             /** Format: int32 */
             totalInDiscogs: number;
             /**

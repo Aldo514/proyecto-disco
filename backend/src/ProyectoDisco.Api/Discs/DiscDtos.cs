@@ -47,7 +47,7 @@ public record DiscListQuery(
     [FromQuery(Name = "status")] string? Status = null,
     [FromQuery(Name = "sort")] string? Sort = null,
     [FromQuery(Name = "page")] int Page = 1,
-    [FromQuery(Name = "pageSize")] int PageSize = 24);
+    [FromQuery(Name = "pageSize")] int PageSize = 30);
 
 // Se usa tanto para crear (POST) como para modificar (PUT).
 public record DiscRequest(
@@ -65,7 +65,10 @@ public record DiscRequest(
     // Opcionales. Status: si falta, en POST es Owned y en PUT se conserva el actual.
     // Priority solo se guarda si el disco queda como Wanted; en Owned se ignora (se pone a NULL).
     DiscStatus? Status = null,
-    WishPriority? Priority = null);
+    WishPriority? Priority = null,
+    // Edición (release) de Discogs elegida en el buscador. Obligatoria en POST (se valida a mano en el
+    // endpoint, porque en PUT es opcional); en PUT se ignora: el vínculo con Discogs no se cambia al editar.
+    int? DiscogsReleaseId = null);
 
 // Cuerpo (opcional) de POST /api/discs/{id}/acquire: datos de la compra de un disco de la lista de deseos.
 public record AcquireRequest(

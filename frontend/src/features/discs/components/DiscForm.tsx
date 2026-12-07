@@ -54,7 +54,19 @@ const formSchema = z.object({
     .max(500, "Máximo 500 caracteres")
     .refine((v) => isBlank(v) || URL.canParse(v.trim()), "Introduce una URL válida"),
   notes: z.string(),
+  // Id de la edición en Discogs. En el formulario solo es obligatorio al crear (ver createSchema).
+  discogsReleaseId: z.number().nullable(),
 })
+
+// Al crear, el disco debe venir de una edición elegida en el buscador de Discogs. Con `refine`
+// se añade una regla sobre el objeto entero y `path` indica a qué campo se asocia el error.
+const createSchema = formSchema.refine((v) => v.discogsReleaseId != null, {
+  path: ["discogsReleaseId"],
+  message: "Elige el disco en el buscador de Discogs.",
+})
+
+// Campos que vienen de Discogs: de solo lectura al crear y con aviso si se cambian al editar.
+const DISCOGS_FIELDS = ["title", "artist", "year", "genre", "label", "format"] as const
 
 type FormValues = z.infer<typeof formSchema>
 
@@ -78,6 +90,8 @@ function toRequest(v: FormValues): DiscRequest {
     priority: wanted ? v.priority : null,
     coverUrl: emptyToNull(v.coverUrl),
     notes: emptyToNull(v.notes),
+    // En edición la API lo ignora (no se puede cambiar); se envía el actual.
+    discogsReleaseId: v.discogsReleaseId,
   }
 }
 
@@ -96,6 +110,7 @@ function toFormValues(disc: Disc | undefined, defaultStatus: DiscStatus): FormVa
     purchaseDate: disc?.purchaseDate ?? "",
     coverUrl: disc?.coverUrl ?? "",
     notes: disc?.notes ?? "",
+    discogsReleaseId: disc?.discogsReleaseId ?? null,
   }
 }
 
@@ -127,6 +142,9 @@ export function DiscForm({ disc, defaultStatus = "Owned", onSubmit, onCancel, fo
   const { data: genres = [] } = useGenres()
   // En crear el buscador siempre está visible; en editar se muestra con un botón.
   const [showSearch, setShowSearch] = useState(!disc)
+  const creating = !disc
+  // Resumen de la edición elegida (solo informativo, al crear).
+  const [pickedEdition, setPickedEdition] = useState<string | null>(null)
 
   const {
     register,
@@ -134,9 +152,9 @@ export function DiscForm({ disc, defaultStatus = "Owned", onSubmit, onCancel, fo
     handleSubmit,
     setValue,
     setError,
-    formState: { errors, isSubmitting, isDirty },
+    formState: { errors, isSubmitting, isDirty, dirtyFields },
   } = useForm<FormValues>({
-    resolver: zodResolver(formSchema),
+    resolver: zodResolver(creating ? createSchema : formSchema),
     defaultValues: toFormValues(disc, defaultStatus),
   })
 
@@ -150,6 +168,19 @@ export function DiscForm({ disc, defaultStatus = "Owned", onSubmit, onCancel, fo
     name: ["title", "artist", "coverUrl", "status"],
   })
   const wanted = status === "Wanted"
+  const format = useWatch({ control, name: "format" })
+  // Al editar un disco vinculado a Discogs, avisamos si se tocan los datos que vienen de allí.
+  const discogsEdited = !!disc?.discogsReleaseId && DISCOGS_FIELDS.some((f) => dirtyFields[f])
+  // Estilo común de los campos de solo lectura (igual que la portada). readOnly y no disabled
+  // para que el valor se siga enviando con el formulario.
+  const lockedProps = creating
+    ? {
+        readOnly: true,
+        tabIndex: -1,
+        placeholder: "se rellena al elegir un disco de discogs",
+        className: "mt-1.5 cursor-default bg-muted text-muted-foreground focus-visible:ring-0",
+      }
+    : { className: "mt-1.5" }
 
   async function submit(values: FormValues) {
     try {
@@ -171,15 +202,20 @@ export function DiscForm({ disc, defaultStatus = "Owned", onSubmit, onCancel, fo
     }
   }
 
+  // Al crear sin disco elegido, los campos bloqueados no muestran errores (el usuario no puede
+  // corregirlos ahí): solo se ve el error junto al buscador.
+  const pickedId = useWatch({ control, name: "discogsReleaseId" })
+  const hidden = (name: keyof FormValues) =>
+    creating && pickedId == null && (DISCOGS_FIELDS as readonly string[]).includes(name)
   const err = (name: keyof FormValues) =>
-    errors[name] && (
+    errors[name] && !hidden(name) && (
       <p id={`${name}-error`} role="alert" className="mt-1 text-sm text-destructive">
         {errors[name]?.message}
       </p>
     )
   const invalid = (name: keyof FormValues) => ({
-    "aria-invalid": !!errors[name],
-    "aria-describedby": errors[name] ? `${name}-error` : undefined,
+    "aria-invalid": !!errors[name] && !hidden(name),
+    "aria-describedby": errors[name] && !hidden(name) ? `${name}-error` : undefined,
   })
 
   return (
@@ -195,6 +231,23 @@ export function DiscForm({ disc, defaultStatus = "Owned", onSubmit, onCancel, fo
           onPick={(r) => {
             // shouldDirty marca el campo como modificado; shouldValidate limpia errores previos.
             const opts = { shouldDirty: true, shouldValidate: true } as const
+            if (creating) {
+              // Al crear, la edición elegida sustituye todos los datos (también los vacíos),
+              // para que elegir otra edición corrija la anterior sin dejar restos.
+              setValue("discogsReleaseId", Number(r.externalId), opts)
+              setValue("title", r.title, opts)
+              setValue("artist", r.artist, opts)
+              setValue("year", r.year != null ? String(r.year) : "", opts)
+              setValue("format", r.format ?? "Other", opts)
+              setValue("genre", r.genre ?? "", opts)
+              setValue("label", r.label ?? "", opts)
+              setValue("coverUrl", r.coverUrl ?? "", opts)
+              setPickedEdition(
+                [`edición discogs #${r.externalId}`, r.year, r.country, r.format].filter((x) => x != null && x !== "").join(" · "),
+              )
+              toast.success("Disco elegido; revisa y guarda")
+              return
+            }
             setValue("title", r.title, opts)
             setValue("artist", r.artist, opts)
             if (r.year != null) setValue("year", String(r.year), opts)
@@ -205,6 +258,12 @@ export function DiscForm({ disc, defaultStatus = "Owned", onSubmit, onCancel, fo
             toast.success("Datos cargados; revisa y guarda")
           }}
         />
+      )}
+      {creating && (
+        <div aria-live="polite">
+          {pickedEdition && <p className="font-mono text-xs text-muted-foreground">&gt; {pickedEdition}</p>}
+          {err("discogsReleaseId")}
+        </div>
       )}
 
       <form id={formId} onSubmit={handleSubmit(submit)} noValidate className="grid gap-6 md:grid-cols-[220px_1fr]">
@@ -251,22 +310,22 @@ export function DiscForm({ disc, defaultStatus = "Owned", onSubmit, onCancel, fo
           )}
           <div className="sm:col-span-2">
             <Label htmlFor="title">Título *</Label>
-            <Input id="title" className="mt-1.5" {...register("title")} {...invalid("title")} />
+            <Input id="title" {...lockedProps} {...register("title")} {...invalid("title")} />
             {err("title")}
           </div>
           <div className="sm:col-span-2">
             <Label htmlFor="artist">Artista *</Label>
-            <Input id="artist" className="mt-1.5" {...register("artist")} {...invalid("artist")} />
+            <Input id="artist" {...lockedProps} {...register("artist")} {...invalid("artist")} />
             {err("artist")}
           </div>
           <div>
             <Label htmlFor="year">Año</Label>
-            <Input id="year" inputMode="numeric" className="mt-1.5" {...register("year")} {...invalid("year")} />
+            <Input id="year" inputMode="numeric" {...lockedProps} {...register("year")} {...invalid("year")} />
             {err("year")}
           </div>
           <div>
             <Label htmlFor="genre">Género</Label>
-            <Input id="genre" list="genre-options" autoComplete="off" className="mt-1.5" {...register("genre")} {...invalid("genre")} />
+            <Input id="genre" list={creating ? undefined : "genre-options"} autoComplete="off" {...lockedProps} {...register("genre")} {...invalid("genre")} />
             {/* <datalist> ofrece sugerencias nativas sin impedir escribir un valor nuevo. */}
             <datalist id="genre-options">
               {genres.map((g) => (
@@ -277,24 +336,39 @@ export function DiscForm({ disc, defaultStatus = "Owned", onSubmit, onCancel, fo
           </div>
           <div className="sm:col-span-2">
             <Label htmlFor="label">Sello</Label>
-            <Input id="label" className="mt-1.5" {...register("label")} {...invalid("label")} />
+            <Input id="label" {...lockedProps} {...register("label")} {...invalid("label")} />
             {err("label")}
           </div>
           <div>
-            <Controller
-              control={control}
-              name="format"
-              render={({ field }) => (
-                <FilterSelect
+            {creating ? (
+              // Al crear, el formato se muestra como texto de solo lectura (viene de Discogs).
+              <>
+                <Label htmlFor="format">Formato</Label>
+                <Input
                   id="format"
-                  label="Formato"
-                  value={field.value}
-                  onChange={field.onChange}
-                  options={DISC_FORMATS.map((f) => ({ value: f, label: formatLabels[f] }))}
-                  labelClassName="text-sm text-foreground"
+                  readOnly
+                  tabIndex={-1}
+                  value={pickedEdition ? formatLabels[format] : ""}
+                  placeholder="se rellena al elegir un disco de discogs"
+                  className="mt-1.5 cursor-default bg-muted text-muted-foreground focus-visible:ring-0"
                 />
-              )}
-            />
+              </>
+            ) : (
+              <Controller
+                control={control}
+                name="format"
+                render={({ field }) => (
+                  <FilterSelect
+                    id="format"
+                    label="Formato"
+                    value={field.value}
+                    onChange={field.onChange}
+                    options={DISC_FORMATS.map((f) => ({ value: f, label: formatLabels[f] }))}
+                    labelClassName="text-sm text-foreground"
+                  />
+                )}
+              />
+            )}
           </div>
           <div>
             <Controller
@@ -347,6 +421,15 @@ export function DiscForm({ disc, defaultStatus = "Owned", onSubmit, onCancel, fo
             <Label htmlFor="notes">Notas</Label>
             <Textarea id="notes" rows={4} className="mt-1.5" {...register("notes")} {...invalid("notes")} />
             {err("notes")}
+          </div>
+
+          {/* Aviso (no bloquea): cambiar los datos de Discogs puede romper el reconocimiento al sincronizar. */}
+          <div role="status" aria-live="polite" className="sm:col-span-2">
+            {discogsEdited && (
+              <p className="font-mono text-xs text-muted-foreground">
+                &gt; estos datos vienen de discogs. si los cambias, puede que al sincronizar no se reconozca como el mismo disco.
+              </p>
+            )}
           </div>
 
           {!formId && (

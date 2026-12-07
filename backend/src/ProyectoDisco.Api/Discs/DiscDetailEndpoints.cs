@@ -1,11 +1,11 @@
 using System.Globalization;
 using System.Net;
-using System.Text;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using ProyectoDisco.Api.Auth;
+using ProyectoDisco.Api.Common;
 using ProyectoDisco.Api.Data;
 using ProyectoDisco.Api.Discogs;
 using ProyectoDisco.Api.Models;
@@ -113,7 +113,7 @@ public static class DiscDetailEndpoints
         foreach (var v in videos ?? [])
         {
             if (TryGetYouTubeUrl(v.Uri) is { } url && !string.IsNullOrWhiteSpace(v.Title))
-                candidates.Add((url, $" {NormalizeTitle(v.Title)} "));
+                candidates.Add((url, $" {TextNormalizer.NormalizeTitle(v.Title)} "));
         }
         if (candidates.Count == 0) return tracks;
 
@@ -121,7 +121,7 @@ public static class DiscDetailEndpoints
         var result = tracks.ToList();
         // Las canciones de título más largo eligen primero.
         var order = Enumerable.Range(0, tracks.Count)
-            .Select(i => (Index: i, Norm: NormalizeTitle(tracks[i].Title)))
+            .Select(i => (Index: i, Norm: TextNormalizer.NormalizeTitle(tracks[i].Title)))
             .Where(t => t.Norm.Length >= 3)
             .OrderByDescending(t => t.Norm.Length)
             .ThenBy(t => t.Index);
@@ -138,24 +138,6 @@ public static class DiscDetailEndpoints
             }
         }
         return result;
-    }
-
-    // Minúsculas, sin acentos (FormD separa la letra de su tilde y se descartan las marcas), sin el
-    // contenido entre paréntesis o corchetes ("(Remastered)", "[Official Video]"), sin signos de
-    // puntuación y con los espacios colapsados.
-    internal static string NormalizeTitle(string text)
-    {
-        var sb = new StringBuilder(text.Length);
-        var depth = 0;
-        foreach (var ch in text.Normalize(NormalizationForm.FormD).ToLowerInvariant())
-        {
-            if (ch is '(' or '[') { depth++; sb.Append(' '); continue; }
-            if (ch is ')' or ']') { if (depth > 0) depth--; sb.Append(' '); continue; }
-            if (depth > 0) continue;
-            if (CharUnicodeInfo.GetUnicodeCategory(ch) == UnicodeCategory.NonSpacingMark) continue;
-            sb.Append(char.IsLetterOrDigit(ch) ? ch : ' ');
-        }
-        return string.Join(' ', sb.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
     }
 
     // Valida el host con Uri (no con Contains) y devuelve la URL canónica, o null si no es YouTube.

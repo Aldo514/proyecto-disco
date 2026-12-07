@@ -32,7 +32,7 @@ public static class DiscEndpoints
         return app;
     }
 
-    private static readonly string[] ValidSorts = ["artist", "title", "year", "-year", "recent", "price", "priority"];
+    private static readonly string[] ValidSorts = ["artist", "title", "year", "-year", "recent", "oldest", "price", "-price", "priority"];
 
     // Valida los parámetros de filtro/orden y compone la consulta del listado (aún sin ejecutar).
     // Lo usan GET /api/discs y GET /api/discs/{id}/neighbors. orcedStatus (neighbors) fija el estado
@@ -101,7 +101,10 @@ public static class DiscEndpoints
             "year" => query.OrderBy(d => d.Year == null).ThenBy(d => d.Year).ThenBy(d => d.Id),
             "-year" => query.OrderBy(d => d.Year == null).ThenByDescending(d => d.Year).ThenBy(d => d.Id),
             "recent" => query.OrderByDescending(d => d.CreatedAt).ThenBy(d => d.Id),
+            "oldest" => query.OrderBy(d => d.CreatedAt).ThenBy(d => d.Id),
+            // En los dos órdenes de precio, los discos sin precio van siempre al final.
             "price" => query.OrderBy(d => d.Price == null).ThenBy(d => d.Price).ThenBy(d => d.Id),
+            "-price" => query.OrderBy(d => d.Price == null).ThenByDescending(d => d.Price).ThenBy(d => d.Id),
             // CASE WHEN: High=0, Medium=1, Low=2, sin prioridad=3. No se puede ordenar el texto directamente
             // (alfabéticamente "High" < "Low" < "Medium"), así que se traduce a un número.
             "priority" => query
@@ -211,8 +214,19 @@ public static class DiscEndpoints
 
     // POST /api/discs
     // La validación de DiscRequest (atributos [Required], [Range]...) la hace .NET 10 antes de entrar aquí.
-    private static async Task<CreatedAtRoute<DiscResponse>> Create(DiscRequest request, ClaimsPrincipal user, AppDbContext db)
+    private static async Task<Results<CreatedAtRoute<DiscResponse>, ValidationProblem>> Create(
+        DiscRequest request, ClaimsPrincipal user, AppDbContext db)
     {
+        // Todo disco nuevo (Owned o Wanted) nace de una edición de Discogs: el id es obligatorio.
+        // Se valida aquí y no con [Required] porque el mismo DTO se usa en PUT, donde no se exige.
+        if (request.DiscogsReleaseId is not > 0)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["discogsReleaseId"] = ["Elige el disco en el buscador de Discogs."]
+            });
+        }
+
         var disc = new Disc
         {
             UserId = user.GetUserId(),
@@ -227,6 +241,7 @@ public static class DiscEndpoints
             PurchaseDate = request.PurchaseDate,
             CoverUrl = request.CoverUrl,
             Notes = request.Notes,
+            DiscogsReleaseId = request.DiscogsReleaseId,
             Status = request.Status ?? DiscStatus.Owned
         };
         // Solo un deseo tiene prioridad; en Owned se descarta.
@@ -264,6 +279,9 @@ public static class DiscEndpoints
         disc.PurchaseDate = request.PurchaseDate;
         disc.CoverUrl = request.CoverUrl;
         disc.Notes = request.Notes;
+        // DiscogsReleaseId NO se toca: el vínculo con Discogs se fija al crear (o al importar) y no se
+        // cambia al editar. Se ignora el valor de la petición y se conserva el de la BD; así los discos
+        // antiguos sin id siguen siendo editables.
         // Si el cliente no envía status, se conserva el actual (un PUT antiguo no debe mover el disco).
         disc.Status = request.Status ?? disc.Status;
         disc.Priority = disc.Status == DiscStatus.Wanted ? request.Priority : null;

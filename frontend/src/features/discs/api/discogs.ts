@@ -42,7 +42,10 @@ export interface ImportPreviewData {
   totalInDiscogs: number
   /** Ya presentes en la app: importados (colección) o en colección/deseos (wantlist). */
   alreadyHave: number
+  /** Solo wantlist: coinciden con un disco que ya tienes y no se añadirán. */
   possibleDuplicates: number
+  /** Solo colección: discos creados a mano que se vincularán con un ejemplar de Discogs. */
+  linked: number
   toImport: number
   sample: { title: string; artist: string; year: number | null; format: string }[]
   /** Solo colección: deseos que pasarán a la colección al importar. */
@@ -51,7 +54,10 @@ export interface ImportPreviewData {
 
 export interface ImportResultData {
   imported: number
+  /** Solo wantlist: omitidos por coincidir con un disco que ya tenías. */
   skippedAsDuplicates: number
+  /** Solo colección: discos manuales vinculados con un ejemplar de Discogs. */
+  linked: number
   /** Solo colección: deseos que han pasado a la colección. */
   promotedFromWishlist: number
 }
@@ -70,12 +76,12 @@ export function useImportPreview(kind: ImportKind, enabled: boolean) {
         const { data, error, response } = await api.GET("/api/discogs/wantlist/preview", { signal })
         if (!data) throw discogsError(error, response, "No se pudo leer tu lista de deseos de Discogs")
         const { alreadyInCollection, ...rest } = data
-        return { ...rest, alreadyHave: alreadyInCollection, fromWishlist: 0 }
+        return { ...rest, alreadyHave: alreadyInCollection, fromWishlist: 0, linked: 0 }
       }
       const { data, error, response } = await api.GET("/api/discogs/import/preview", { signal })
       if (!data) throw discogsError(error, response, "No se pudo leer tu colección de Discogs")
       const { alreadyImported, ...rest } = data
-      return { ...rest, alreadyHave: alreadyImported }
+      return { ...rest, alreadyHave: alreadyImported, possibleDuplicates: 0 }
     },
   })
 }
@@ -87,11 +93,11 @@ export function useImportFromDiscogs(kind: ImportKind) {
       if (kind === "wantlist") {
         const { data, error, response } = await api.POST("/api/discogs/wantlist/import")
         if (!data) throw discogsError(error, response, "No se pudo importar tu lista de deseos")
-        return { ...data, promotedFromWishlist: 0 }
+        return { ...data, promotedFromWishlist: 0, linked: 0 }
       }
       const { data, error, response } = await api.POST("/api/discogs/import")
       if (!data) throw discogsError(error, response, "No se pudo importar desde Discogs")
-      return data
+      return { ...data, skippedAsDuplicates: 0 }
     },
     // Tras importar, listas, géneros y estadísticas quedan obsoletos.
     onSuccess: invalidate,
