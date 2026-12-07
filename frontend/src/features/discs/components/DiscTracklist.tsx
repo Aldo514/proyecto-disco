@@ -24,7 +24,7 @@ export function DiscTracklist({ discId, artist, hasDiscogs }: { discId: number; 
 
   const total = data.tracks.length
   return (
-    <section className="font-mono text-sm">
+    <section data-slot="tracklist" className="font-mono text-sm">
       <Heading />
       <ol className="mt-2">
         {data.tracks.map((t, i) => {
@@ -35,6 +35,7 @@ export function DiscTracklist({ discId, artist, hasDiscogs }: { discId: number; 
           return (
           <li
             key={i}
+            data-slot="track-row"
             className="group flex items-baseline gap-2 px-1 py-0.5 hover:bg-foreground hover:text-background"
           >
             {/* Enlace a YouTube en pestaña nueva. Vídeo exacto: icono relleno y en color primario; búsqueda: contorno y apagado.

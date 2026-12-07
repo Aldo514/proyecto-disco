@@ -24,15 +24,11 @@ export function DiscCard({
   listSearch?: string
   compact?: boolean
 }) {
-  const subtitle = [disc.artist, disc.year].filter(Boolean).join(" · ")
+  // Bajo la portada solo título y artista: el resto (año, formato) ya aparece al pasar el ratón.
+  const subtitle = disc.artist
   const wanted = disc.status === "Wanted"
-  // Etiqueta tipo "[lp]" (formato) y, en deseos, "[alta]" (prioridad) en texto plano.
-  const tags = [
-    `[${formatLabels[disc.format].toLowerCase()}]`,
-    wanted && disc.priority ? `[${priorityLabels[disc.priority].toLowerCase()}]` : null,
-  ]
-    .filter(Boolean)
-    .join(" ")
+  // En deseos se mantiene la prioridad ("[alta]"), que no sale en el velo del hover.
+  const tags = wanted && disc.priority ? `[${priorityLabels[disc.priority].toLowerCase()}]` : null
   const format = formatLabels[disc.format].toLowerCase()
 
   return (
@@ -73,7 +69,7 @@ export function DiscCard({
             {disc.title}
           </h3>
           <p className="truncate text-xs text-muted-foreground">{subtitle}</p>
-          {!compact && <p className="truncate text-xs text-muted-foreground">{tags}</p>}
+          {!compact && tags && <p className="truncate text-xs text-muted-foreground">{tags}</p>}
         </div>
       </Link>
       {wanted && <AcquireButton disc={disc} className="mt-2 w-full" />}

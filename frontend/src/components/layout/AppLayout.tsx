@@ -58,7 +58,8 @@ function UserMenu({ email }: { email: string }) {
 // El activo va entre corchetes (ver `NavLabel`) y en negrita; React Router le pone `aria-current="page"`.
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   cn(
-    "px-2 py-1.5 text-sm transition-colors",
+    // `nav-tab`: gancho para el relieve del tema winamp (ver index.css).
+    "nav-tab px-2 py-1.5 text-sm transition-colors",
     isActive ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
   )
 
@@ -101,11 +102,18 @@ export function AppLayout() {
     <div className="flex min-h-svh flex-col">
       {/* Cabecera pegajosa y opaca; las barras de cobre van arriba del todo. */}
       <header className="sticky top-0 z-40 border-b bg-background">
+        {/* Barra de título tipo ventana de reproductor: solo se ve en el tema retro (ver
+            .retro-titlebar en index.css). En ese tema sustituye al logo de la fila de abajo. */}
+        <Link to="/" aria-label="Proyecto Disco" className="retro-titlebar">
+          <span aria-hidden className="retro-titlebar-stripes" />
+          <span aria-hidden className="retro-titlebar-name">PROYECTO DISCO</span>
+          <span aria-hidden className="retro-titlebar-stripes" />
+        </Link>
         <CopperBars height={40} />
         <div className="mx-auto flex h-12 max-w-6xl items-center gap-2 px-4 sm:h-14">
           {user && (
             // Sin sesión no se pinta: en login/registro el logo grande lo pone AuthShell (una sola vez).
-            <Link to="/" aria-label="Proyecto Disco" className="flex shrink-0 items-center">
+            <Link to="/" aria-label="Proyecto Disco" className="brand-logo flex shrink-0 items-center">
               {/* El logo ASCII (~350 px) solo cabe en pantallas muy anchas (xl); antes, el texto. */}
               <span className="font-display text-2xl leading-none xl:hidden">proyecto disco</span>
               <AsciiLogo size="sm" className="hidden xl:block" />
@@ -126,6 +134,7 @@ export function AppLayout() {
             {user && (
               // Los botones de shadcn (base-ui) no son enlaces: usamos buttonVariants sobre <Link>.
               <Link
+                data-slot="button"
                 to={`${addPath}?${newParams.toString()}`}
                 className={cn(buttonVariants({ variant: "outline", size: "default" }))}
               >
@@ -170,7 +179,7 @@ export function AppLayout() {
                   aria-label={label}
                   className={({ isActive }) =>
                     cn(
-                      "flex flex-col items-center gap-0.5 py-2 text-xs transition-colors",
+                      "nav-tab flex flex-col items-center gap-0.5 py-2 text-xs transition-colors",
                       isActive ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
                     )
                   }
